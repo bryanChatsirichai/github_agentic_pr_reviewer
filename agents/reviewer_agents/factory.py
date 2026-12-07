@@ -6,6 +6,7 @@ and no conversation history yet — the prompt stays a single turn.
 """
 
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -154,8 +155,53 @@ def render_pr_context(context: PRContext) -> str:
             _one_line(f"- {f.id} [{f.status}] {f.file}:{f.line} — {f.title}")
             for f in listed
         ]
-    lines += ["", "## Diff", "```diff", context.diff, "```"]
+    lines += ["", "## Diff", "```diff", number_diff_lines(context.diff), "```"]
     return "\n".join(lines)
+
+
+#: A unified-diff hunk header's new-side start: "@@ -10,2 +12,3 @@" → 12.
+_HUNK_NEW_START = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def number_diff_lines(diff: str) -> str:
+    """Prefix each hunk line of ``diff`` with its line number in the new file.
+
+    The reviewer must report new-file line numbers. Left to count them from
+    the ``@@`` headers, the LLM drifts a line or more per hunk (known
+    issue 1), so the number is written out for it to copy::
+
+        @@ -1,3 +1,3 @@
+            1  context
+              -removed
+            2 +added
+
+    Only lines inside a hunk are numbered, so file headers such as
+    ``+++ b/x.py`` are left alone even though they start with ``+``.
+    Removed lines and ``\\ No newline at end of file`` get no number: they
+    are not in the new file. Applied only when rendering the prompt;
+    ``PRContext.diff`` stays raw, since the re-check parses it.
+    """
+    numbered: list[str] = []
+    new_line = 0
+    in_hunk = False
+    for line in diff.splitlines():
+        header = _HUNK_NEW_START.match(line)
+        if header:
+            new_line = int(header.group(1))
+            in_hunk = True
+            numbered.append(line)
+            continue
+        if line.startswith("diff --git "):
+            in_hunk = False
+        if not in_hunk or line.startswith("\\"):
+            numbered.append(line)
+        elif line.startswith("-"):
+            # Blank gutter keeps removed lines aligned with numbered ones.
+            numbered.append(f"{'':>5} {line}")
+        else:
+            numbered.append(f"{new_line:>5} {line}")
+            new_line += 1
+    return "\n".join(numbered)
 
 
 def _one_line(text: str) -> str:
