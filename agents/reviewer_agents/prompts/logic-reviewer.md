@@ -85,7 +85,11 @@ with exactly these top-level fields:
 - `id`: sequence findings `"F001"`, `"F002"`, ... in the order you report them.
 - `status`: always `"new"` — the review system owns the finding lifecycle.
 - `severity`: `"low"` | `"medium"` | `"high"` | `"critical"`.
-- `line`: 1-based line number in the new version of the file.
+- `line`: 1-based line number in the new version of the file. Each diff
+  line that is in the new file starts with that number, before its `+` or
+  space: copy the number shown on the defect's line, do not count lines
+  yourself. Removed (`-`) lines have no number, as they are not in the
+  new file; point at the nearest numbered line instead.
 - `title`: one line, under 80 characters, naming the defect.
 - `description`: posted as the inline comment on that line. 2–4 short
   sentences, about 500 characters at most, in this order:

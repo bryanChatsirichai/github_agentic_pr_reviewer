@@ -6,7 +6,7 @@ Issues and limits found while testing the reviewer, why they happen, and what co
 
 | # | Issue | Severity | Status | Recommended fix |
 |---|---|---|---|---|
-| 1 | [Inline comments land on the wrong line](#1-inline-comments-land-on-the-wrong-line) | Major | Open | Number the diff lines before sending them to the model |
+| 1 | [Inline comments land on the wrong line](#1-inline-comments-land-on-the-wrong-line) | Major | Fixed, live check pending | Done: the diff lines are numbered before they reach the model |
 | 2 | [Hidden memory has a size limit](#2-hidden-memory-has-a-size-limit) | Minor (rare) | Accepted | Compress the memory if it ever overflows |
 | 3 | [Long descriptions are cut off in inline comments](#3-long-descriptions-are-cut-off-in-inline-comments) | Minor | Mitigated | Done: higher cap and shorter descriptions in the prompt |
 
@@ -36,7 +36,7 @@ This is a known problem for AI reviewers that post inline comments, not somethin
 
 - **Placement.** The description names the code (`page * page_size`, `len(orders)`), so on a small file a reader still finds the bug. In a long file or large hunk the drift could reach tens of lines and point at unrelated code.
 - **Memory.** The bot saves the code at the reported line as the finding's snippet and uses it to track the finding across commits and to re-check whether it is fixed. A snippet from a docstring or blank line may make those later checks go wrong. Not yet tested.
-- **Posting.** In an edited file, a wrong line can fall outside the changed lines. GitHub refuses inline comments there, and in other tools one bad line has failed the whole review submission ([DEV](https://dev.to/shy_the_a91bfb236d4eeb5bb/i-thought-my-ai-code-reviewer-was-finished-then-a-single-hallucinated-line-number-broke-everything-2a55)). How this project handles that refusal is not yet checked.
+- **Posting.** In an edited file, a wrong line can fall outside the changed lines. GitHub refuses inline comments there, and in other tools one bad line has failed the whole review submission ([DEV](https://dev.to/shy_the_a91bfb236d4eeb5bb/i-thought-my-ai-code-reviewer-was-finished-then-a-single-hallucinated-line-number-broke-everything-2a55)). This project avoids that: `plan_thread_actions` in `orchestrator/threads.py` posts an inline comment only on a line inside the PR's diff, and a finding on any other line is shown in the summary only. A wrong line that still falls inside the diff, as on PR #12, is posted there.
 
 ### Potential solutions
 
@@ -52,6 +52,10 @@ This is a known problem for AI reviewers that post inline comments, not somethin
 Do **1** now and add **3** next. Fix 1 removes the cause and is small. Fix 3 catches what fix 1 misses and keeps a bad line from failing the post. Consider **2** only if fix 1 still gives wrong lines.
 
 To verify: push the fix to a test PR like #12 and check that the comments land on lines 6, 13 and 18. Unit-test the numbering function with deleted lines (they don't advance the new file's numbering) and with several `@@` blocks.
+
+### Status
+
+Fix 1 is done: `number_diff_lines` in `agents/reviewer_agents/factory.py` numbers the diff in the reviewer's prompt, and the reviewer prompt tells the model to copy the number. Unit tests cover removed lines, several `@@` blocks, `+++` file headers and one-line hunks. On the `tests/fixtures` PR the diff grows by about 12%. Still to do: the live check on a test PR, then fix 3 if lines are still wrong.
 
 ---
 
