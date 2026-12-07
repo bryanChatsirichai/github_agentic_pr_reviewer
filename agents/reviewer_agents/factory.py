@@ -184,7 +184,10 @@ def number_diff_lines(diff: str) -> str:
     numbered: list[str] = []
     new_line = 0
     in_hunk = False
-    for line in diff.splitlines():
+    # Not splitlines(): it also breaks at U+2028, form feed and other
+    # characters that are legal inside a source line, which would shift every
+    # later number. Diff lines, like GitHub's line numbers, end at "\n" only.
+    for line in diff.removesuffix("\n").split("\n"):
         header = _HUNK_NEW_START.match(line)
         if header:
             new_line = int(header.group(1))

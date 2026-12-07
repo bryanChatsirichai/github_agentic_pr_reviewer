@@ -211,6 +211,14 @@ def test_number_diff_lines_handles_one_line_hunk_header_and_empty_diff() -> None
     assert number_diff_lines("") == ""
 
 
+def test_number_diff_lines_splits_only_at_newlines() -> None:
+    # U+2028 and form feed can sit inside a source line; the final "\n" that
+    # render_diff output ends with must not become a numbered blank line.
+    diff = "@@ -0,0 +1,2 @@\n+a\u2028b\n+c\x0cd\n"
+
+    assert number_diff_lines(diff) == "@@ -0,0 +1,2 @@\n    1 +a\u2028b\n    2 +c\x0cd"
+
+
 def test_render_pr_context_numbers_the_diff() -> None:
     diff = "diff --git a/x.py b/x.py\n@@ -0,0 +1,1 @@\n+print(1)"
 
