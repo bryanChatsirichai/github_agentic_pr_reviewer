@@ -7,7 +7,9 @@ at ``clients.github`` so the real ``save_memory`` still appends the state.
 from types import SimpleNamespace
 
 import pytest
+import requests
 from github import GithubException
+from langchain_core.exceptions import ModelRateLimitError
 
 import clients.github as github_client
 import orchestrator.main as main_module
@@ -20,6 +22,7 @@ from models.review_result import ReviewResult
 from models.review_state import ReviewState
 from orchestrator.main import main, parse_args, render_comment
 from orchestrator.memory import StateTooLargeError, parse_state_block
+from orchestrator.recheck import skip_unchanged
 from orchestrator.threads import finding_marker
 from tests.helpers import (
     make_context,
@@ -295,6 +298,31 @@ def test_main_resolves_a_fixed_finding_in_state_and_comment(monkeypatch, stub_re
     assert "**F001**" in stub_review["body"] and "resolved" in stub_review["body"]
 
 
+def test_main_rechecks_an_unanswered_finding_on_the_next_run(monkeypatch, stub_review) -> None:
+    # No answer about F001 this run (provider error, or unusable twice). Had
+    # cli.py's new blob been saved, the next run would see the file as
+    # unchanged and never ask again, leaving F001 open even if it was fixed.
+    monkeypatch.setattr(main_module, "load_memory", lambda pr: earlier_review())
+    files = [
+        {"filename": "src/cli.py", "sha": "blob-new", "status": "modified"},
+        {"filename": "src/fibonacci.py", "sha": "blob222", "status": "modified"},
+    ]
+    monkeypatch.setattr(
+        main_module, "build_context", lambda pr, state: make_context(changed_files=files)
+    )
+    monkeypatch.setattr(
+        main_module, "build_rechecker", lambda: SimpleNamespace(recheck=lambda message: None)
+    )
+
+    assert main(["--pr", "42", "--event", "synchronize"]) == 0
+
+    saved = parse_state_block(stub_review["body"])
+    assert saved.findings[0].status is FindingStatus.OPEN
+    # The next run, with no new commit to cli.py, still re-checks F001.
+    next_run = skip_unchanged(saved.findings, saved.file_shas, files)
+    assert [f.id for f in next_run.to_recheck] == ["F001"]
+
+
 def _reply(author: str, association: str) -> dict:
     return {
         "id": 900,
@@ -477,6 +505,18 @@ def test_main_exits_1_on_github_api_error(monkeypatch, stub_review) -> None:
     assert main(["--pr", "42", "--event", "opened"]) == 1
 
 
+def test_main_exits_1_when_github_cannot_be_reached(monkeypatch, stub_review) -> None:
+    # Repeated 503s use up PyGithub's retries and surface as requests'
+    # RetryError, which is not a GithubException.
+    def raise_retry_error(pr):
+        raise requests.exceptions.RetryError("too many 503 error responses")
+
+    monkeypatch.setattr(main_module, "load_memory", raise_retry_error)
+    monkeypatch.setattr(github_client, "post_review_comment", must_not_post)
+
+    assert main(["--pr", "42", "--event", "synchronize"]) == 1
+
+
 def test_main_exits_1_on_unparseable_reviewer_output(monkeypatch, stub_review) -> None:
     # An empty comment must never look like a clean review — fail instead.
     def raise_parse_error(ctx):
@@ -484,6 +524,20 @@ def test_main_exits_1_on_unparseable_reviewer_output(monkeypatch, stub_review) -
 
     monkeypatch.setattr(
         main_module, "build_reviewer", lambda name: SimpleNamespace(review=raise_parse_error)
+    )
+    monkeypatch.setattr(github_client, "post_review_comment", must_not_post)
+
+    assert main(["--pr", "42", "--event", "opened"]) == 1
+
+
+def test_main_exits_1_on_an_llm_provider_error(monkeypatch, stub_review) -> None:
+    # A rate limit or outage on the reviewer call takes the logged failure
+    # path, not an uncaught traceback.
+    def raise_rate_limit(ctx):
+        raise ModelRateLimitError("429 Too Many Requests")
+
+    monkeypatch.setattr(
+        main_module, "build_reviewer", lambda name: SimpleNamespace(review=raise_rate_limit)
     )
     monkeypatch.setattr(github_client, "post_review_comment", must_not_post)
 

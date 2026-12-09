@@ -3,6 +3,7 @@
 The re-check LLM is a scripted fake, so no provider key or network is needed.
 """
 
+from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.messages import AIMessage
 
 from models.finding import FindingStatus
@@ -171,7 +172,8 @@ FILE = "".join(f"x = {n}\n" for n in range(1, 41))
 class FakeChatModel:
     """Scripted stand-in for ``llm.with_structured_output(..., include_raw=True)``.
 
-    Each queued reply is a ``RecheckVerdict`` (parsed) or None (unusable).
+    Each queued reply is a ``RecheckVerdict`` (parsed), None (unusable), or
+    an exception, raised as the provider would.
     """
 
     def __init__(self, *replies):
@@ -185,6 +187,8 @@ class FakeChatModel:
     def invoke(self, messages):
         self.calls.append(messages)
         reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
         error = None if reply else ValueError("bad json")
         return {"raw": AIMessage(content=""), "parsed": reply, "parsing_error": error}
 
@@ -352,6 +356,19 @@ def test_rechecker_gives_up_after_two_bad_replies() -> None:
 
     assert Rechecker("prompt", llm).recheck("msg") is None
     assert len(llm.calls) == 2
+
+
+def test_a_provider_error_on_one_finding_does_not_stop_the_others() -> None:
+    # F001 is rate-limited and keeps its status; F002 is still re-checked.
+    findings = [make_stored_finding(id="F001"), make_stored_finding(id="F002")]
+    llm = FakeChatModel(ModelRateLimitError("429 Too Many Requests"), PRESENT)
+
+    outcomes = recheck_findings(
+        findings, {"src/cli.py": FILE}, make_context(), Rechecker("prompt", llm)
+    )
+
+    assert list(outcomes) == ["F002"]
+    assert len(llm.calls) == 2  # the failed call is not asked again
 
 
 def test_build_rechecker_loads_the_prompt(monkeypatch) -> None:

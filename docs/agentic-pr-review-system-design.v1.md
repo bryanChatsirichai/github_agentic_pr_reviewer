@@ -1,7 +1,7 @@
 # Agentic PR Review System — Architecture
 
 > **Status:** Living document. Describes the code through roadmap Step 9b.
-> **Last updated:** 2026-11-12
+> **Last updated:** 2026-12-09
 > **Related:** [`implementation-roadmap.md`](implementation-roadmap.md) (build steps, task lists, verification records) · [`framework-decision.md`](framework-decision.md) · [`llm-providers.md`](llm-providers.md) · [`multi-repo-integration.md`](multi-repo-integration.md)
 > **Legend:** ✅ built · 🚧 built, live verification pending · 📋 planned.
 >
@@ -576,13 +576,14 @@ Steps 4a and 4b run **before** the reviewer so it is shown current statuses and 
 | `GithubException` (API failure) | Exit 1, nothing posted |
 | `FindingParseError` (reviewer output unparseable twice) | Exit 1, nothing posted |
 | `StateTooLargeError` (state block over the cap) | Exit 1, nothing posted |
-| Network error reaching GitHub after PyGithub's retries (e.g. repeated 503s: `requests.exceptions.RetryError`) | Exit 1, nothing posted — but **uncaught**: a traceback instead of a `[failed]` line (seen live on PR #10; re-running the job fixed it) |
-| LLM provider error in any agent (rate limit, timeout, outage) | Exit 1, nothing posted — but **uncaught**: a traceback instead of a `[failed]` line, and one failing re-check call aborts the whole run (section 12) |
-| Re-check or judge reply unparseable twice | Not fatal: that finding keeps its status |
-| Head file unreadable (directory, over 1 MB) | Not fatal: that finding keeps its status |
+| Network error reaching GitHub after PyGithub's retries (`requests.exceptions.RequestException`, e.g. `RetryError` on repeated 503s, seen live on PR #10) | Exit 1, nothing posted `[failed]` |
+| LLM provider error in the reviewer (`langchain_core.exceptions.ModelError`: rate limit, timeout, outage, bad key) | Exit 1, nothing posted `[failed]` |
+| LLM provider error (`ModelError`) in a re-check or judge call | Not fatal: that finding keeps its status, as for an unparseable reply (below) |
+| Re-check gets no answer (provider error, reply unparseable twice, head file unreadable: directory, over 1 MB) | Not fatal: that finding keeps its status, and its file is left out of `file_shas` so the next run with new code re-checks it rather than calling the file unchanged |
+| Judge gets no answer (provider error, reply unparseable twice) | Not fatal: that finding keeps its status; the reply is not judged again (section 12) |
 | Threads unreadable, or a thread post / reply / resolve fails | Not fatal: a warning; the summary and state are already saved. A failed post or reply is retried by the next run with new code (a noop re-run touches no threads); a refused resolve is not (section 11.2) |
 
-Intent: one unclear finding should not block the review of the rest, and a broken review must not look like a clean one. The second always holds; the first holds for unparseable answers and unreadable files, not yet for provider errors.
+Intent: one unclear finding should not block the review of the rest, and a broken review must not look like a clean one. Both hold, with one gap: a provider error that its LangChain package does not map to `ModelError` still ends the run with a traceback (section 12).
 
 ---
 
@@ -785,7 +786,7 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 
 - **Idempotent re-runs.** A re-run at the same commit is noop; a run cancelled mid-way saved nothing (saving is posting).
 - **Thread actions converge.** They are planned from the saved state and the bot's own last reply in each thread, so a failed post or reply is redone by the next run with new code and a status change is announced exactly once (verified live on PR #10). Unreadable threads skip thread actions rather than risk duplicates.
-- **Graceful degradation, partial.** An unparseable answer or unreadable file keeps that finding's status. A provider error is not yet contained per finding and fails the whole run (section 7).
+- **Graceful degradation.** A re-check or judge call without an answer (provider error, unparseable reply, unreadable file) keeps that finding's status; an unanswered re-check is asked again on the next run with new code. A provider error in the reviewer fails the run (section 7).
 - **State recovery.** A corrupt or forged newest block falls back to an older valid one.
 
 ### 9.3 Cost and performance
@@ -808,7 +809,7 @@ The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the a
 
 ### 9.5 Testing
 
-- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 348 tests as of 2026-11-12.
+- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 358 tests as of 2026-12-09.
 - Tests mirror the source tree; no `__init__.py` files (PEP 420 namespace packages, `pythonpath = ["."]`, `--import-mode=importlib`).
 - Each roadmap step closes with a live check on a real PR, recorded in the roadmap.
 
@@ -974,8 +975,8 @@ Read-only plain functions in `tools/`, bound to reviewers through the factory; M
 
 | Limitation | Impact / mitigation |
 |---|---|
-| Network errors to GitHub are not in `main()`'s handled errors | A GitHub outage (503s) ends the run with a traceback instead of a `[failed]` line; nothing is posted, so a re-run is safe. Fix: add `requests.exceptions.RequestException` to the handled errors |
-| LLM provider errors are not caught per finding | One rate-limited re-check or judge call aborts the whole run, with a traceback instead of a `[failed]` line. Fix: catch provider errors in `ask_structured` (keep the status) and add them to `main()`'s handled errors |
+| Provider errors outside `ModelError` | Caught only when the provider's LangChain package maps them to `langchain_core.exceptions.ModelError`. OpenAI and Anthropic map rate limits, 5xx, connection errors and timeouts; `langchain-google-genai` 4.4.2 maps 400/401/403/404/429 and 5xx, but other client errors raise a plain `ChatGoogleGenerativeAIError` and connection errors have no mapping found. Those still end the run with a traceback, nothing posted |
+| A judge call without an answer loses the reply | Provider error or unusable reply: the finding keeps its status, but the post moves the cutoff past the reply, so it is not judged again. The developer has to reply again |
 | A reply posted during a run is never judged | Comments are read before the reviewer call; a reply landing before the post falls behind the new cutoff. Fix: store the newest comment id read in the state and use it as the next cutoff |
 | Rolling back the code can lose state | Older code rejects blocks with newer fields and falls back to an earlier block, whose lower `next_id` can reuse IDs already shown. Avoid rollbacks across schema changes, or bump `schema_version` |
 | Explanation judge sees only the code around the finding | A plausible but false claim about another file can be accepted. Only trusted people can dismiss, and every dismissal shows who and why; Step 11 tools will let the judge check |
