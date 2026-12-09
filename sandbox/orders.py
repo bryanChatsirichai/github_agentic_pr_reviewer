@@ -10,6 +10,8 @@ def paginate(items: list, page: int, page_size: int) -> list:
 def average_order_value(orders: list[dict]) -> float:
     """Mean ``amount`` across ``orders``."""
     total = sum(order["amount"] for order in orders)
+    if not orders:
+        return 0.0
     return total / len(orders)
 
 
