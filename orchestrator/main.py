@@ -31,6 +31,8 @@ import re
 
 from dotenv import load_dotenv
 from github import GithubException
+from langchain_core.exceptions import ModelError
+from requests.exceptions import RequestException
 
 from agents import llm
 from agents.llm import resolve_model
@@ -325,7 +327,7 @@ def run_review(pr_number: int) -> ReviewResult | None:
     #    repeat them.
     # 3a. Re-check: was it fixed (resolved), or did a fix come undone
     #     (reopened)?
-    state, context = _recheck_previous(state, context, head_files)
+    state, context, unanswered_files = _recheck_previous(state, context, head_files)
     # 3b. Explanations: was it wrong in the first place (rejected)? After
     #     3a, so a finding that was just resolved is not judged.
     state, context = _apply_developer_explanations(
@@ -379,7 +381,7 @@ def run_review(pr_number: int) -> ReviewResult | None:
     #      context: the PR info, built at the start of the run
     #      result:  this run's new findings, after dedupe and the ID rewrite
     #      state:   everything to remember for the next run
-    state = _record_reviewed_code(state, context)
+    state = _record_reviewed_code(state, context, unanswered_files)
     save_memory(pr_number, render_comment(context, result), state)
     flow.info(
         "[exit] review posted at %s — %d new finding(s), %d in state",
@@ -482,11 +484,13 @@ class _HeadFiles:
 
 def _recheck_previous(
     state: ReviewState, context: PRContext, head_files: _HeadFiles
-) -> tuple[ReviewState, PRContext]:
+) -> tuple[ReviewState, PRContext, set[str]]:
     """Bring previous findings up to date with the head code.
 
-    Returns the state and context with the updated findings. Three stages,
-    cheapest first (see ``orchestrator/recheck.py``):
+    Returns the state and context with the updated findings, plus the files
+    holding a finding the re-check got no answer for (provider error,
+    unusable reply, unreadable file). Three stages, cheapest first (see
+    ``orchestrator/recheck.py``):
 
     1. Skip check, no LLM: a finding whose file is unchanged keeps its
        status; one whose file was deleted is resolved; a renamed file's
@@ -506,7 +510,7 @@ def _recheck_previous(
 
     if not skipped.to_recheck:
         flow.info("[agent] recheck_agent not built — no previous finding in a changed file")
-        return state, context
+        return state, context, set()
 
     texts = head_files.get([f.file for f in skipped.to_recheck])
     recheck_agent = build_rechecker()
@@ -525,8 +529,15 @@ def _recheck_previous(
         len(skipped.to_recheck) - len(outcomes),
     )
 
+    unanswered_files = {f.file for f in skipped.to_recheck if f.id not in outcomes}
+    if unanswered_files:
+        flow.info(
+            "[recheck] not recording %s as reviewed, so the next run asks again",
+            ", ".join(sorted(unanswered_files)),
+        )
     findings = apply_outcomes(skipped.findings, outcomes, texts)
-    return _with_findings(state, context, findings)
+    state, context = _with_findings(state, context, findings)
+    return state, context, unanswered_files
 
 
 def _apply_developer_explanations(
@@ -594,7 +605,9 @@ def _with_findings(
     )
 
 
-def _record_reviewed_code(state: ReviewState, context: PRContext) -> ReviewState:
+def _record_reviewed_code(
+    state: ReviewState, context: PRContext, unanswered_files: set[str]
+) -> ReviewState:
     """Return ``state`` stamped with the code this review covered.
 
     The next run reads these back: Step 8 diffs from ``reviewed_sha`` and
@@ -604,7 +617,10 @@ def _record_reviewed_code(state: ReviewState, context: PRContext) -> ReviewState
     ``file_shas`` leaves out a file without a blob SHA (if GitHub ever
     sends none) rather than failing the run, and deleted files: GitHub
     reports those with their old blob SHA, which would make them look
-    present and unchanged.
+    present and unchanged. It also leaves out ``unanswered_files``: with no
+    stored SHA, the next skip check re-checks their findings instead of
+    calling the file unchanged, which would keep a finding the re-check
+    never answered in its old status until the file changes again.
     """
     return state.model_copy(
         update={
@@ -616,7 +632,9 @@ def _record_reviewed_code(state: ReviewState, context: PRContext) -> ReviewState
             "file_shas": {
                 f["filename"]: f["sha"]
                 for f in context.changed_files
-                if f.get("sha") and f.get("status") != "removed"
+                if f.get("sha")
+                and f.get("status") != "removed"
+                and f["filename"] not in unanswered_files
             },
         }
     )
@@ -648,11 +666,18 @@ def main(argv: list[str] | None = None) -> int:
         GithubException,
         FindingParseError,
         StateTooLargeError,
+        ModelError,
+        RequestException,
     ) as exc:
         # RuntimeError = env/config (token, provider, repo); GithubException
-        # = GitHub API failure (forbidden, missing PR/repo); FindingParseError
+        # = GitHub API failure (forbidden, missing PR/repo); RequestException
+        # = GitHub unreachable after PyGithub's retries (e.g. RetryError on
+        # repeated 503s), which PyGithub does not wrap; FindingParseError
         # = the reviewer produced unparseable output twice; StateTooLargeError
-        # = too many open findings to fit the state block. All fail the run
+        # = too many open findings to fit the state block; ModelError = the
+        # LLM provider failed the reviewer call (rate limit, outage, bad key)
+        # — the re-check and judge calls keep the status instead (see
+        # ``ask_structured``). All fail the run
         # loudly — an empty or missing comment must never look like a clean
         # review.
         # Traceback only at DEBUG: the message names the cause; the stack

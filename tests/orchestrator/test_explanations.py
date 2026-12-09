@@ -3,6 +3,7 @@
 The judge LLM is a scripted fake, so no provider key or network is needed.
 """
 
+from langchain_core.exceptions import ModelAPIError
 from langchain_core.messages import AIMessage
 
 from models.explanation_verdict import ExplanationVerdict
@@ -252,7 +253,11 @@ def test_a_reply_cannot_close_its_fence_or_run_on() -> None:
 
 
 class FakeChatModel:
-    """Scripted stand-in for ``with_structured_output(..., include_raw=True)``."""
+    """Scripted stand-in for ``with_structured_output(..., include_raw=True)``.
+
+    Each queued reply is an ``ExplanationVerdict`` (parsed), None (unusable),
+    or an exception, raised as the provider would.
+    """
 
     def __init__(self, *replies):
         self.replies = list(replies)
@@ -265,6 +270,8 @@ class FakeChatModel:
     def invoke(self, messages):
         self.calls.append(messages)
         reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
         error = None if reply else ValueError("bad json")
         return {"raw": AIMessage(content=""), "parsed": reply, "parsing_error": error}
 
@@ -274,6 +281,13 @@ def test_judge_retries_once_then_returns_the_verdict() -> None:
 
     assert ExplanationJudge("prompt", llm).judge("msg") == ACCEPT
     assert "accepted, reason" in llm.calls[1][-1].content  # fields named in the retry
+
+
+def test_judge_gives_no_answer_on_a_provider_error() -> None:
+    # A 5xx outage leaves the finding as it was instead of failing the run.
+    llm = FakeChatModel(ModelAPIError("503 Service Unavailable"))
+
+    assert ExplanationJudge("prompt", llm).judge("msg") is None
 
 
 def test_build_explanation_judge_loads_the_prompt(monkeypatch) -> None:
