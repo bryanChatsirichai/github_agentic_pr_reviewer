@@ -494,20 +494,35 @@ tests/orchestrator/test_threads.py
 
 **Depends on:** Step 9b (behavior must be complete and green *before* restructuring).
 
+**Design and plan:** [`superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md`](superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md), [`superpowers/plans/2026-12-09-step-10-langgraph-skeleton.md`](superpowers/plans/2026-12-09-step-10-langgraph-skeleton.md).
+
 **Creates:**
 
 ```text
-graph/review_graph.py
-graph/__init__.py
+graph/review_graph.py               # build_review_graph: nodes, edges, noop branch
+graph/nodes.py                      # the 9 nodes, in run order
+graph/graph_state.py                # ReviewGraphState
+graph/draw_graph.py                 # python -m graph.draw_graph: save the graph as .mmd + .png
+tests/graph/test_draw_graph.py
+orchestrator/comment.py             # render_comment, moved out of main.py
+tests/orchestrator/test_comment.py  # its tests, moved out of test_main.py
 ```
-Also adds `langgraph` via `uv add langgraph`. `main.py` shrinks to: parse args → invoke the graph.
+No `graph/__init__.py`: the repo uses namespace packages throughout. Also adds `langgraph>=1.2,<2` via `uv add`. `main.py` shrinks to: parse args → config check → invoke the graph → map errors to exit codes.
 
 **Tasks:**
-1. Nodes: `load_memory` → `build_diff` → `recheck` → `explain` → `review` → `judge_placeholder` (passthrough) → `update_memory` → `post_review` → `sync_threads` (Step 9b's thread actions). `recheck` and `explain` come before `review` because Step 9 runs them first: the reviewer is shown the updated statuses and must not repeat dismissed or resolved findings.
-2. State = a typed dict wrapping `PRContext` + intermediate results.
+1. Nodes, in run order: `load_review_state` → `build_pr_context` → (noop → end) → `read_review_threads` → `recheck_previous_findings` → `check_developer_explanations` → `run_logic_reviewer` → `dedupe_and_file_new_findings` → `post_summary_comment` → `sync_inline_threads`. The re-check and explanations come before the reviewer so it sees current statuses and does not repeat dismissed or resolved findings. No judge placeholder: Step 13 adds the judge.
+
+   **Done (2026-12-09):** nodes in `graph/nodes.py`, wired in `graph/review_graph.py`; the only conditional edge ends a noop run after `build_pr_context`.
+2. State = a Pydantic `ReviewGraphState`: `pr_number`, `review_state` (the bot's saved `ReviewState`), `pr_context`, `finding_threads`, `head_file_texts`, `recheck_unanswered_files`, `review_result`. Every field replaces on update; none appends.
+
+   **Done (2026-12-09).** Named `review_state`, not "memory", so it is not mistaken for LangGraph's own memory (checkpointer/store), which is not used.
 3. No behavior change — outputs identical to Step 9b's.
 
+   **Done (2026-12-09):** `uv run pytest` — 360 passed. Checked by comparing each function's source: the 34 test functions and 5 helpers kept in `test_main.py` are unchanged apart from their patch target (`main_module` → `nodes_module`, i.e. `graph.nodes`, where the node code looks the patched functions up), and the 13 `render_comment` tests moved to `test_comment.py` unchanged. Two tests were added for refactor risks (a new finding listed as "previous"; a head file fetched twice across nodes). Later the same day: `graph/` was split into `review_graph.py` / `nodes.py` / `graph_state.py` (code moved unchanged), and `graph/draw_graph.py` was added with one test, so `uv run pytest` gives 361 passed.
+
 **Done when:** Re-running the Step 9 / 9b scenarios through the graph produces identical memory state, review content and thread actions. Refactor verified by equivalence, not by eye.
+
+Decided 2026-12-09: equivalence is the offline Step 9 / 9b scenarios in `test_main.py` running unchanged, plus a live PR run compared with a pre-Step-10 run. No golden test that records the whole comment and log; wording or log-line drift is caught by the live comparison.
 
 ---
 
@@ -545,7 +560,7 @@ tools/__init__.py
 ```text
 agents/reviewer_agents/prompts/critic.md
 ```
-(Plus a new node + loop edge in `graph/review_graph.py`.)
+(Plus a new node in `graph/nodes.py` and its loop edge in `graph/review_graph.py`.)
 
 **Tasks:**
 1. Critic node: for each finding, decide `confirmed | uncertain | rejected` + evidence note, using tools.
@@ -568,7 +583,7 @@ agents/reviewer_agents/prompts/critic.md
 ```text
 agents/reviewer_agents/prompts/judge.md
 ```
-(Plus the real judge node replacing the Step 10 placeholder.)
+(Plus a judge node in `graph/nodes.py`, wired in `graph/review_graph.py` between the critic and `dedupe_and_file_new_findings`; Step 10 has no placeholder for it.)
 
 **Tasks:**
 1. Judge node: takes confirmed + uncertain findings, outputs final per-finding verdict + adjusted confidence.
