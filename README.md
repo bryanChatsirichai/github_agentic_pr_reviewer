@@ -101,6 +101,10 @@ Read from `.env` (loaded automatically) or the surrounding environment. See [`.e
 | `GOOGLE_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | one, matching `MODEL_PROVIDER` | API key for the chosen provider |
 | `GOOGLE_MODEL` / `OPENAI_MODEL` / `CLAUDE_MODEL` | no | Model override; a sensible default per provider is used when unset. In CI these are repo *variables* (not secrets) |
 
+## Dismissing a finding
+
+If a finding is intentional, reply in its inline thread (or write `F003: <reason>` in a PR comment) explaining why. The bot reads replies on its next run with new code; if the explanation holds up, the finding is dismissed and the summary shows who explained it and why. Only the PR author and repo collaborators (owner, member, collaborator) can dismiss findings. Details: [design doc, section 8.3](docs/agentic-pr-review-system-design.v1.md#83-developer-explanations-orchestratorexplanationspy).
+
 ## Using the reviewer on other repositories
 
 Any repo can be reviewed. It needs one workflow file, a copy of
