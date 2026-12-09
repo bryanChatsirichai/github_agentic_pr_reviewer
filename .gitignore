@@ -19,4 +19,8 @@ __pycache__/
 # Graphify knowledge graph
 graphify-out/
 
+# Debug logs
 /logs
+
+# Superpowers docs (generated)
+/docs/superpowers
