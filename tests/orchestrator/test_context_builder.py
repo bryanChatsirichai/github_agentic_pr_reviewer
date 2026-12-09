@@ -23,7 +23,7 @@ def test_build_context_populates_every_field() -> None:
     assert len(ctx.changed_files) == 3
     # Only the bot comment survives the MARKER filter.
     assert [c["id"] for c in ctx.existing_comments] == [501]
-    # Filled from memory by run_review, not from GitHub.
+    # Filled from memory by the recheck_previous_findings node, not from GitHub.
     assert ctx.previous_findings == []
     # No state → first review → the whole PR.
     assert ctx.diff_mode == "full"
