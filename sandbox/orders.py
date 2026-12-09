@@ -1,4 +1,4 @@
-"""Small order helpers used by the reporting page."""
+"""Small order helpers used by the reporting page (sanity-check fixture)."""
 
 
 def paginate(items: list, page: int, page_size: int) -> list:
