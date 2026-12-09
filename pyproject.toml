@@ -10,6 +10,7 @@ dependencies = [
     "langchain-core>=1.7.0",
     "langchain-google-genai>=4.4.2",
     "langchain-openai>=1.7.2",
+    "langgraph>=1.2,<2",
     "pydantic>=2.14.1",
     "pygithub>=2.10.0",
     "pytest>=9.1.1",

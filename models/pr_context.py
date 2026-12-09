@@ -44,7 +44,8 @@ class PRContext(BaseModel):
     #: returned by ``get_existing_review_comments``.
     existing_comments: list[dict[str, Any]]
     #: Findings from the bot's earlier reviews, as loaded by ``load_memory``.
-    #: ``build_context`` leaves it empty; ``run_review`` fills it from the
-    #: state. Untrusted: it was parsed from an editable PR comment.
+    #: ``build_context`` leaves it empty; the review graph's
+    #: ``recheck_previous_findings`` node fills it from the review state.
+    #: Untrusted: it was parsed from an editable PR comment.
     previous_findings: list[StoredFinding] = Field(default_factory=list)
     summary: ContextSummary
