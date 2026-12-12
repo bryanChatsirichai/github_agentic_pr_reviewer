@@ -43,8 +43,8 @@ def build_context(
     into one object. ``state`` is the last review's memory: it decides
     whether the diff is the whole PR or only the commits since then
     (``choose_diff``); without it the review is full. ``previous_findings``
-    is left empty: it comes from memory, not GitHub, so ``run_review``
-    fills it in.
+    is left empty: it comes from memory, not GitHub, so the review graph's
+    ``recheck_previous_findings`` node fills it in.
     """
     metadata = github.get_pull_request(pr_number, repo=repo, client=client)
     changed_files = github.get_pr_files(pr_number, repo=repo, client=client)

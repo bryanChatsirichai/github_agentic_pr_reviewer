@@ -1,6 +1,6 @@
 # Agentic PR Review System — Architecture
 
-> **Status:** Living document. Describes the code through roadmap Step 9b.
+> **Status:** Living document. Describes the code through roadmap Step 10.
 > **Last updated:** 2026-12-09
 > **Related:** [`implementation-roadmap.md`](implementation-roadmap.md) (build steps, task lists, verification records) · [`framework-decision.md`](framework-decision.md) · [`llm-providers.md`](llm-providers.md) · [`multi-repo-integration.md`](multi-repo-integration.md)
 > **Legend:** ✅ built · 🚧 built, live verification pending · 📋 planned.
@@ -86,7 +86,8 @@ flowchart LR
 | D Incremental + re-check | 8 | Incremental diff (full / incremental / noop) | ✅ |
 | | 9 | Re-check pass, developer explanations, status labels, "Overall" counts open findings | ✅ |
 | | 9b | Inline review threads, thread replies as explanations | ✅ threads are resolved by hand (section 11.2) |
-| E Agentic structure | 10–14 | LangGraph graph, tools, critic, judge, specialised reviewers | 📋 |
+| E Agentic structure | 10 | LangGraph graph skeleton: the same review run as 9 nodes (section 11.3) | 🚧 built, live check pending |
+| | 11–14 | Tools, critic, judge, specialised reviewers | 📋 |
 
 Task lists and verification records per step: [`implementation-roadmap.md`](implementation-roadmap.md).
 
@@ -98,7 +99,7 @@ Task lists and verification records per step: [`implementation-roadmap.md`](impl
 flowchart LR
     dev([Developer]) -->|"① opens PR / pushes<br/>(comments are read on the next review)"| GH[("GitHub<br/>repo · PR · comments")]
     GH -->|"② pull_request event"| GA["GitHub Actions<br/>fresh runner per run"]
-    GA -->|"③ python -m orchestrator.main"| ORCH["Python orchestrator<br/>orchestrator/main.py · run_review"]
+    GA -->|"③ python -m orchestrator.main"| ORCH["Python orchestrator<br/>orchestrator/main.py → graph/review_graph.py"]
     ORCH <-->|"④ REST + GraphQL reads: PR, files,<br/>compares, comments, review threads"| GH
     ORCH <-->|"⑤ structured-output calls"| LLM[("LLM provider<br/>Gemini · OpenAI · Claude")]
     ORCH -->|"⑥ post review comment (+ hidden state),<br/>inline threads, thread replies"| GH
@@ -156,7 +157,7 @@ The owner's repos call this repo; anyone else forks it and points both the calle
 | Contracts | Pydantic v2 |
 | State | JSON block in bot PR comments |
 | Tests | pytest, fully offline (mocked GitHub, scripted LLM fakes) |
-| Agent workflow | LangGraph 1.x 📋 Step 10 ([decision](framework-decision.md)) |
+| Agent workflow | LangGraph 1.x (`langgraph>=1.2,<2`), hand-built `StateGraph` with Pydantic state, Step 10 ([decision](framework-decision.md)) |
 
 ---
 
@@ -167,11 +168,13 @@ Layered view, top to bottom: entry → orchestration → agents → external sys
 ```mermaid
 flowchart TB
     WF["GitHub Actions workflows<br/>pr-review.yml · pr-review-reusable.yml"]
+    ENTRY["orchestrator/main.py · run_review<br/>CLI · config check · exit codes"]
 
-    subgraph ORCH ["Orchestration — orchestrator/"]
-        MAIN["main.py · run_review<br/>pipeline + render_comment"]
+    subgraph ORCH ["Orchestration — graph/ + orchestrator/"]
+        MAIN["graph/<br/>review_graph.py: nodes + edges<br/>nodes.py: 9 nodes · graph_state.py"]
         subgraph STEPS [" "]
             direction LR
+            CMT["comment.py<br/>render_comment"]
             MM["memory.py<br/>load / save state · IDs<br/>snippets · dedupe"]
             CB["context_builder.py · build_context<br/>diff.py · choose_diff"]
             RCK["recheck.py<br/>skip_unchanged · recheck_findings<br/>apply_outcomes"]
@@ -191,7 +194,8 @@ flowchart TB
     GHAPI[("GitHub REST + GraphQL API")]
     PROV[("LLM provider")]
 
-    WF --> MAIN
+    WF --> ENTRY --> MAIN
+    MAIN -->|"7 render"| CMT
     MAIN -->|"2 load · 6 file · 7 save"| MM
     MAIN -->|"3 context"| CB
     MAIN -->|"4a re-check"| RCK
@@ -216,7 +220,12 @@ Every module uses the Pydantic contracts in `models/` (section 6.1); that depend
 
 | Module | Responsibility |
 |---|---|
-| `orchestrator/main.py` | Entry point (`--pr`, `--event`), the `run_review` pipeline (its docstring maps each step to its log tag), `render_comment`, and mapping fatal errors to exit code 1 |
+| `orchestrator/main.py` | Entry point (`--pr`, `--event`), the config check, starting the review graph (`run_review`), and mapping fatal errors to exit code 1 |
+| `graph/review_graph.py` | The review run as a LangGraph graph: `build_review_graph` (nodes, edges, the noop branch). Its module docstring maps each node to its log tags (section 11.3) |
+| `graph/nodes.py` | The 9 nodes, one per step of section 7, in run order, plus their helpers |
+| `graph/graph_state.py` | `ReviewGraphState`: the data LangGraph passes between nodes during one run |
+| `graph/draw_graph.py` | `python -m graph.draw_graph`: saves the compiled graph as Mermaid source and a PNG (rendered by mermaid.ink) |
+| `orchestrator/comment.py` | `render_comment`: the visible summary comment (section 8.4) |
 | `orchestrator/context_builder.py` | `build_context(pr, state)`: the only place GitHub data is assembled into a `PRContext`; records `diff_mode` |
 | `orchestrator/diff.py` | `choose_diff`: full / incremental / noop (section 8.1) |
 | `orchestrator/recheck.py` | Re-check of previous findings: `skip_unchanged` (no LLM), `recheck_findings` (re-check agent), `apply_outcomes` (section 8.2) |
@@ -454,13 +463,13 @@ Commit 3   F001 → reopened     (bug reintroduced)
 
 ## 7. Review flow
 
-Each shaded band is one step; its label gives the step ID and the log tags it writes, matching the table below and the `orchestrator/main.py` module docstring. LLM calls are the arrows to the LLM provider.
+Each shaded band is one step; its label gives the step ID and the log tags it writes, matching the table below and the `graph/review_graph.py` module docstring. Step 1 runs in `orchestrator/main.py`; steps 2–8 are the graph's nodes. LLM calls are the arrows to the LLM provider.
 
 ```mermaid
 sequenceDiagram
     actor Dev as Developer
     participant GH as GitHub
-    participant M as main.py<br/>run_review
+    participant M as main.py → graph/<br/>run_review → graph nodes
     participant MEM as memory.py
     participant CB as context_builder.py<br/>+ diff.py
     participant RC as recheck.py
@@ -553,18 +562,18 @@ sequenceDiagram
     end
 ```
 
-| # | Step | What happens | Log tags |
-|---|---|---|---|
-| 1 | Boot | Token and LLM config checked before any write | `[start]` `[github]` `[config]` |
-| 2 | Memory | Newest valid state, or empty (section 6.2) | `[memory]` |
-| 3 | Context | PR data fetched; diff mode chosen (section 8.1); noop exits here, posting nothing | `[route]` `[exit]` |
-| 3b | Threads | The bot's inline threads read and mapped to findings; replies in them become explanation candidates (section 11.2). Unreadable → thread actions skipped this run | `[threads]` |
-| 4a | Re-check | Previous findings checked against the new code (section 8.2) | `[skip-check]` `[agent]` `[recheck]` `[status]` |
-| 4b | Explanations | Trusted developer replies, in PR comments or threads, judged (section 8.3); after 4a so a just-resolved finding is not judged | `[explain]` `[agent]` `[status]` |
-| 5 | Review | Logic reviewer sees the diff and the up-to-date previous findings | `[agent]` `[review]` |
-| 6 | Dedupe, file | Repeats dropped; new findings get IDs and snippets (section 6.4) | `[dedupe]` `[file]` |
-| 7 | Post | Coverage recorded (`reviewed_sha`, `base_ref`, `base_merge_sha`, `file_shas` without deleted files); comment + state posted in one call | `[post]` `[exit]` `[done]` |
-| 8 | Sync threads | New inline comments for open findings on diff lines; one reply per status change (section 11.2) | `[threads]` |
+| # | Step | Graph node | What happens | Log tags |
+|---|---|---|---|---|
+| 1 | Boot | — (`main.py`, before the graph) | Token and LLM config checked before any write | `[start]` `[github]` `[config]` |
+| 2 | Memory | `load_review_state` | Newest valid state, or empty (section 6.2) | `[memory]` |
+| 3 | Context | `build_pr_context` | PR data fetched; diff mode chosen (section 8.1); noop ends the graph here, posting nothing | `[route]` `[exit]` |
+| 3b | Threads | `read_review_threads` | The bot's inline threads read and mapped to findings; replies in them become explanation candidates (section 11.2). Unreadable → thread actions skipped this run | `[threads]` |
+| 4a | Re-check | `recheck_previous_findings` | Previous findings checked against the new code (section 8.2) | `[skip-check]` `[agent]` `[recheck]` `[status]` |
+| 4b | Explanations | `check_developer_explanations` | Trusted developer replies, in PR comments or threads, judged (section 8.3); after 4a so a just-resolved finding is not judged | `[explain]` `[agent]` `[status]` |
+| 5 | Review | `run_logic_reviewer` | Logic reviewer sees the diff and the up-to-date previous findings | `[agent]` `[review]` |
+| 6 | Dedupe, file | `dedupe_and_file_new_findings` | Repeats dropped; new findings get IDs and snippets (section 6.4) | `[dedupe]` `[file]` |
+| 7 | Post | `post_summary_comment` | Coverage recorded (`reviewed_sha`, `base_ref`, `base_merge_sha`, `file_shas` without deleted files); comment + state posted in one call | `[post]` `[exit]` `[done]` |
+| 8 | Sync threads | `sync_inline_threads` | New inline comments for open findings on diff lines; one reply per status change (section 11.2) | `[threads]` |
 
 Steps 4a and 4b run **before** the reviewer so it is shown current statuses and does not repeat a resolved or dismissed finding.
 
@@ -693,7 +702,7 @@ A developer replies on the PR, e.g. `F003: false positive — the caller already
 
 ```mermaid
 flowchart TD
-    A{"main.py · _apply_developer_explanations<br/>any finding open / reopened?"} -->|no| SKIP["comments not read"]
+    A{"graph/nodes.py · check_developer_explanations_node<br/>any finding open / reopened?"} -->|no| SKIP["comments not read"]
     A -->|yes| C["clients/github.py · get_pr_comments<br/>+ thread_replies (from step 3b)"]
 
     subgraph DR ["developer_replies"]
@@ -809,7 +818,7 @@ The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the a
 
 ### 9.5 Testing
 
-- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 358 tests as of 2026-12-09.
+- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 361 tests as of 2026-12-09.
 - Tests mirror the source tree; no `__init__.py` files (PEP 420 namespace packages, `pythonpath = ["."]`, `--import-mode=importlib`).
 - Each roadmap step closes with a live check on a real PR, recorded in the roadmap.
 
@@ -908,27 +917,27 @@ Out of scope: re-posting outdated threads at the moved line, links from the summ
 
 ### 11.3 LangGraph graph (Step 10 onward)
 
-Step 10 is a pure refactor of `run_review` into `load_memory → build_diff → recheck → explain → review → judge_placeholder → update_memory → post_review → sync_threads`, verified by equivalence with the Step 9/9b scenarios. Steps 11–14 grow it into:
+Step 10 (built) is a pure refactor of `run_review` into the `graph/` package (`review_graph.py` wires it, `nodes.py` holds the nodes, `graph_state.py` the state): `load_review_state → build_pr_context → (noop → end) → read_review_threads → recheck_previous_findings → check_developer_explanations → run_logic_reviewer → dedupe_and_file_new_findings → post_summary_comment → sync_inline_threads`, with no judge placeholder. Its design, including how the graph state moves between nodes, is in [`superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md`](superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md). Steps 11–14 grow it into:
 
-Each node is labelled with the Step 9 step it replaces. Solid nodes exist today as functions in `run_review`; dashed grey nodes are planned.
+Each node is labelled with the step of section 7 it covers. Solid nodes exist today as graph nodes; dashed grey nodes are planned.
 
 ```mermaid
 flowchart TD
-    START((start)) --> LM["load_memory<br/>step 2"]
-    LM --> BD["build_diff<br/>step 3"]
+    START((start)) --> LM["load_review_state<br/>step 2"]
+    LM --> BD["build_pr_context<br/>step 3"]
     BD -->|noop| END1((end))
-    BD --> TH["read_threads<br/>step 3b"]
-    TH --> RC["recheck + explain<br/>steps 4a–4b"]
+    BD --> TH["read_review_threads<br/>step 3b"]
+    TH --> RC["recheck_previous_findings<br/>+ check_developer_explanations<br/>steps 4a–4b"]
     RC --> FAN{{"fan-out"}}
-    FAN --> LR["logic<br/>step 5"] & SR["security"] & TR["testing"]
+    FAN --> LR["run_logic_reviewer<br/>step 5"] & SR["security"] & TR["testing"]
     LR & SR & TR <-.-> TOOLS["tools<br/>MAX_TOOL_CALLS"]
     LR & SR & TR --> MG["merge<br/>dedupe, keep higher confidence<br/>(extends step 6)"]
     MG --> CR["critic<br/>confirmed / uncertain / rejected"]
     CR -->|"uncertain, iterations < MAX_REVIEW_ITERATIONS"| FAN
     CR --> JD["judge<br/>confidence policy"]
-    JD --> UM["update_memory<br/>step 6"]
-    UM --> PO["post_review<br/>step 7"]
-    PO --> SY["sync_threads<br/>step 8"]
+    JD --> UM["dedupe_and_file_new_findings<br/>step 6"]
+    UM --> PO["post_summary_comment<br/>step 7"]
+    PO --> SY["sync_inline_threads<br/>step 8"]
     SY --> END2((end))
 
     classDef llm fill:#fff4d6,stroke:#c99a1d,color:#5a4300
@@ -937,7 +946,7 @@ flowchart TD
     class FAN,SR,TR,TOOLS,MG,CR,JD planned
 ```
 
-Graph state wraps `PRContext` and intermediate results. Findings carry a `source_reviewer` tag, and the re-check routes each previous finding back to its original reviewer.
+The graph state is `ReviewGraphState` (Pydantic), and every field replaces on update. Step 14's parallel reviewers need one append field for their findings: LangGraph refuses two writes to a replace field in the same step. Findings carry a `source_reviewer` tag, and the re-check routes each previous finding back to its original reviewer.
 
 ### 11.4 Tools (Step 11)
 
@@ -1042,14 +1051,19 @@ github_agentic_pr_reviewer/
 │   ├── review_state.py                # ReviewState
 │   └── stored_finding.py              # StoredFinding, KNOWN_ISSUE_STATUSES, ID helpers
 ├── orchestrator/
-│   ├── main.py                        # entry point, run_review, render_comment
+│   ├── main.py                        # entry point, config check, run_review → graph, exit codes
+│   ├── comment.py                     # render_comment
 │   ├── context_builder.py             # build_context
 │   ├── diff.py                        # choose_diff
 │   ├── recheck.py                     # skip check, re-check agent, apply outcomes
 │   ├── explanations.py                # developer explanations + judge
 │   ├── threads.py                     # inline threads: placement, lookup, action plan
 │   └── memory.py                      # state block, lifecycle, IDs, snippets, dedupe
-├── graph/review_graph.py              # 📋 Step 10
+├── graph/                             # the review run as a LangGraph graph (Step 10)
+│   ├── review_graph.py                # build_review_graph: nodes, edges, noop branch
+│   ├── nodes.py                       # the 9 nodes, in run order
+│   ├── graph_state.py                 # ReviewGraphState
+│   └── draw_graph.py                  # python -m graph.draw_graph: save the graph as .mmd + .png
 ├── tools/                             # 📋 Step 11
 ├── templates/pr-review-caller.yml     # copy into a target repo
 ├── tests/                             # mirrors the source tree; fixtures/ + helpers.py

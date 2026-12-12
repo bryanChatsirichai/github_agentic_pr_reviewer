@@ -3,6 +3,7 @@
 > **Status:** Decided (2026-10-22)
 > **Decision:** Use **LangGraph 1.x** (pin `langgraph>=1.2,<2`) with a hand-built `StateGraph` and a Pydantic `state_schema`.
 > **Scope:** Replaces the "LangGraph (candidate)" entry in the system design and resolves the "Agent runtime" open question.
+> **Implemented:** Step 10 (2026-12-09) in `graph/`: `graph_state.py` (state), `nodes.py` (9 nodes), `review_graph.py` (wiring). Names differ from the sketch below: the state is `ReviewGraphState`, and the steps are the nodes listed in the design doc, section 11.3. No `Send`, loop or checkpointer yet; those come with Steps 12–14. Design: [`superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md`](superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md).
 
 ---
 
@@ -96,6 +97,7 @@ Three candidates were evaluated (versions as of October 2026): LangGraph 1.2.16,
 - Nodes *read* a Pydantic state as an object (`state.x`) but write back plain partial dicts.
 - `graph.invoke()` returns a dict, not a model instance — re-wrap with `ProjectReviewState(**result)` before persisting.
 - Decide node state-access style up front (`state.attr` vs `state["attr"]`); changing the schema type later forces edits across every node.
+- Found in Step 10 (langgraph 1.2.16): LangGraph rebuilds the Pydantic state before **every** node, not only on input. A wrong type a node returns fails at the *next* node (pydantic `ValidationError`), and a convertible one is converted silently (a list becomes a set).
 
 ---
 

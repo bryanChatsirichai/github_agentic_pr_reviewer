@@ -1,6 +1,6 @@
 # Agentic PR Reviewer.......
 
-An agentic pull-request review system: GitHub PR events trigger LLM-driven reviewers with memory of previous findings, incremental diffs, and a critic/judge loop.
+An agentic pull-request review system: GitHub PR events trigger LLM-driven reviewers with memory of previous findings and incremental diffs, run as a LangGraph graph. A critic/judge loop is planned (roadmap Steps 12–13).
 
 Design: [`docs/agentic-pr-review-system-design.v1.md`](docs/agentic-pr-review-system-design.v1.md)
 Roadmap: [`docs/implementation-roadmap.md`](docs/implementation-roadmap.md)
@@ -17,6 +17,36 @@ uv sync                # install deps (Python 3.12 managed by uv)
 uv run pytest          # test suite
 uv run python -m orchestrator.main --pr 123 --event opened
 ```
+
+## How it works
+
+Each review run is one [LangGraph](https://docs.langchain.com/oss/python/langgraph/graph-api) graph. `orchestrator/main.py` parses the command line, checks the config and starts the graph; the review itself happens in the graph's nodes, in this order:
+
+```text
+load_review_state → build_pr_context ──(nothing new)──→ end
+  → read_review_threads → recheck_previous_findings → check_developer_explanations
+  → run_logic_reviewer → dedupe_and_file_new_findings → post_summary_comment
+  → sync_inline_threads → end
+```
+
+| Where | What |
+|---|---|
+| `orchestrator/main.py` | Entry point: CLI, config check, starts the graph, exit codes |
+| `graph/review_graph.py` | Wires the graph: nodes, edges, the "nothing new" branch. Its docstring maps each node to the log tags it writes |
+| `graph/nodes.py` | The 9 nodes, in run order |
+| `graph/graph_state.py` | `ReviewGraphState`: the data passed between nodes during one run |
+| `orchestrator/`, `agents/`, `clients/github.py` | What the nodes call: memory, diff choice, re-check, explanations, inline threads, comment rendering, the LLM agents, GitHub |
+
+The bot's findings are not saved by LangGraph: they live in a hidden block in the bot's own PR comment. Each run loads them first and saves them by posting its comment. Full design: [`docs/agentic-pr-review-system-design.v1.md`](docs/agentic-pr-review-system-design.v1.md), sections 7 (review flow) and 11.3 (the graph).
+
+### Draw the graph
+
+```bash
+uv run python -m graph.draw_graph            # writes docs/review-graph.mmd and docs/review-graph.png
+uv run python -m graph.draw_graph <folder>   # the same two files in <folder>
+```
+
+The picture is drawn from the compiled graph, so it always matches the code; re-run it after changing nodes or edges. The PNG is rendered by the public [mermaid.ink](https://mermaid.ink) service, so it needs internet; only the node names and edges are sent. The `.mmd` Mermaid source is written first, so it is saved even offline.
 
 ## Usage
 
@@ -57,6 +87,8 @@ Omitting both arguments is equivalent to `--pr 0 --event push` (the defaults).
 
 The workflow has **no `push` trigger** — commits to branches without an open PR trigger nothing. Manual testing uses the "Run workflow" button (or `gh workflow run pr-review.yml`), which runs the `push` code path with `--pr 0`. Rapid pushes to a PR branch cancel superseded in-flight runs via `concurrency`.
 
+**On/off switch (default off):** the review job runs only when the repo has an Actions *variable* `PR_REVIEW_ENABLED` set to `on`, in any case (Settings → Secrets and variables → Actions → *Variables* tab). Unset or any other value → the run shows the job as **skipped**: no runner, no LLM call. It must be a variable, not a secret: GitHub doesn't allow secrets in `if:`. Repos using the caller template have the same switch, read from their own variables.
+
 Invalid values (e.g. `--pr abc`, or an unknown event) are rejected with a usage message and exit code 2. A successful run logs a startup line and exits 0.
 
 ### Required environment variables
@@ -70,6 +102,10 @@ Read from `.env` (loaded automatically) or the surrounding environment. See [`.e
 | `MODEL_PROVIDER` | yes | `google` \| `openai` \| `claude` — selects the LLM provider; if unset (or unknown) the run logs an error and exits 1 |
 | `GOOGLE_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | one, matching `MODEL_PROVIDER` | API key for the chosen provider |
 | `GOOGLE_MODEL` / `OPENAI_MODEL` / `CLAUDE_MODEL` | no | Model override; a sensible default per provider is used when unset. In CI these are repo *variables* (not secrets) |
+
+## Dismissing a finding
+
+If a finding is intentional, reply in its inline thread (or write `F003: <reason>` in a PR comment) explaining why. The bot reads replies on its next run with new code; if the explanation holds up, the finding is dismissed and the summary shows who explained it and why. Only the PR author and repo collaborators (owner, member, collaborator) can dismiss findings. Details: [design doc, section 8.3](docs/agentic-pr-review-system-design.v1.md#83-developer-explanations-orchestratorexplanationspy).
 
 ## Using the reviewer on other repositories
 
