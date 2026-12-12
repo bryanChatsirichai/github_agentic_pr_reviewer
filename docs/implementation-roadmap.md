@@ -38,7 +38,7 @@ General rules:
 - [x] Step 8 — Incremental diff
 - [x] Step 9 — Finding re-check pass
 - [x] Step 9b — Inline review threads
-- [ ] Step 10 — LangGraph graph skeleton
+- [x] Step 10 — LangGraph graph skeleton
 - [ ] Step 11 — Tools layer
 - [ ] Step 12 — Critic (verification loop)
 - [ ] Step 13 — Judge + confidence policy
@@ -486,7 +486,7 @@ tests/orchestrator/test_threads.py
 
 ## Phase E — Agentic structure (the prototype)
 
-### [ ] Step 10 — LangGraph graph skeleton
+### [x] Step 10 — LangGraph graph skeleton
 
 **Goal:** Replace the linear main flow with an explicit graph, one node per stage — same behavior, new skeleton.
 
@@ -523,6 +523,8 @@ No `graph/__init__.py`: the repo uses namespace packages throughout. Also adds `
 **Done when:** Re-running the Step 9 / 9b scenarios through the graph produces identical memory state, review content and thread actions. Refactor verified by equivalence, not by eye.
 
 Decided 2026-12-09: equivalence is the offline Step 9 / 9b scenarios in `test_main.py` running unchanged, plus a live PR run compared with a pre-Step-10 run. No golden test that records the whole comment and log; wording or log-line drift is caught by the live comparison.
+
+**Verified (2026-12-12):** `uv run pytest` on `main` after merging PR #15 (`6462e63`) gives 361 passed. Live on PR #15 (`pr-review.yml` runs the PR's own code, so these were graph runs): four pushes, `7239ca7` → `7b73c28` → `1bd3f69` → `6e6f42b`, each posted a summary comment in the same layout as the pre-Step-10 comment on PR #14 (`cdc6840`). The file list is collapsed on PR #15 and inline on PR #14 only because `_files_section` collapses past 10 files (17–22 vs 8); its code moved to `comment.py` unchanged. Each state block is valid, with `reviewed_sha` equal to that push and `base_merge_sha` unchanged. The fifth push, `a8c1fbe`, was skipped by the new `PR_REVIEW_ENABLED` switch, as intended. Not seen live: the reviewer found nothing on PR #15, so the re-check, explanation and inline-thread nodes ran only in the offline scenarios.
 
 ---
 
