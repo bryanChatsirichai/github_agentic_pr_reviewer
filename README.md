@@ -87,6 +87,8 @@ Omitting both arguments is equivalent to `--pr 0 --event push` (the defaults).
 
 The workflow has **no `push` trigger** — commits to branches without an open PR trigger nothing. Manual testing uses the "Run workflow" button (or `gh workflow run pr-review.yml`), which runs the `push` code path with `--pr 0`. Rapid pushes to a PR branch cancel superseded in-flight runs via `concurrency`.
 
+**On/off switch (default off):** the review job runs only when the repo has an Actions *variable* `PR_REVIEW_ENABLED` set to `on`, in any case (Settings → Secrets and variables → Actions → *Variables* tab). Unset or any other value → the run shows the job as **skipped**: no runner, no LLM call. It must be a variable, not a secret: GitHub doesn't allow secrets in `if:`. Repos using the caller template have the same switch, read from their own variables.
+
 Invalid values (e.g. `--pr abc`, or an unknown event) are rejected with a usage message and exit code 2. A successful run logs a startup line and exits 0.
 
 ### Required environment variables

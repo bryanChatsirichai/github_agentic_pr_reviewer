@@ -25,6 +25,9 @@ permissions:
 
 jobs:
   review:
+    # On/off switch: runs only when the repo *variable* PR_REVIEW_ENABLED is
+    # `on`. Unset (the default) or any other value → job skipped, no LLM call.
+    if: vars.PR_REVIEW_ENABLED == 'on'
     runs-on: ubuntu-latest
     env:
       # `secrets.GITHUB_TOKEN` is provisioned automatically by Actions.

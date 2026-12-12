@@ -121,12 +121,13 @@ The rule is the same for both setups: put the API key in **the target repo**
 
 | Repo | Needs the API key? | Why |
 |---|---|---|
-| **Target repo** | **Yes**, plus the `MODEL_PROVIDER` variable | Its caller workflow reads them and passes them to the reviewer. |
+| **Target repo** | **Yes**, plus the `MODEL_PROVIDER` and `PR_REVIEW_ENABLED` variables | Its caller workflow reads them and passes them to the reviewer. |
 | **Reviewer repo** | **No** | A reusable workflow only gets the secrets and values the caller passes in. It never reads its own repo's secrets or variables. |
 
 There is one exception. If you also want the reviewer repo to **review its own
-PRs** (with its own `pr-review.yml`), that repo needs a `MODEL_PROVIDER` repo
-variable and the matching key secret too. Most fork users can skip this.
+PRs** (with its own `pr-review.yml`), that repo needs the `PR_REVIEW_ENABLED`
+= `on` and `MODEL_PROVIDER` repo variables and the matching key secret too.
+Most fork users can skip this.
 
 ---
 
@@ -180,6 +181,14 @@ flowchart TB
 
    To switch provider later, add the other key and change `MODEL_PROVIDER`.
    The workflow file doesn't change.
+
+   **Turn the reviewer on:** on the same *Variables* tab, add
+   `PR_REVIEW_ENABLED` = `on` (case doesn't matter, `ON` also works). The
+   reviewer is **off by default**: while the variable is unset or holds any
+   other value (`true`, `yes`, `1`, a stray space…), every run shows the job as
+   **Skipped** and no LLM call is made. Change it to `off` (or delete it) to
+   pause reviews without touching the workflow file. It must be a variable,
+   not a secret: GitHub doesn't allow secrets in `if:` conditions.
 
 2. **Optional: choose a model or log level.** On the *Variables* tab, add the
    model variable from the table, or `LOG_LEVEL` = `DEBUG` for detailed logs.
@@ -294,7 +303,7 @@ commits, that also discards this edit. Redo it after syncing.
 | What you see | Likely cause | Fix |
 |---|---|---|
 | No **pr-review** run appears for the PR | The PR has merge conflicts (GitHub doesn't run `pull_request` workflows on conflicted PRs), or the file isn't at `.github/workflows/pr-review.yml` | Resolve the conflicts, or check the file path |
-| The run shows **Skipped** | The PR comes from a fork. The template's `if:` skips those on purpose | Expected. Only branches inside the target repo are reviewed |
+| The run shows **Skipped** | The `PR_REVIEW_ENABLED` variable is missing, isn't `on`, or was added as a secret. Or the PR comes from a fork, which the template's `if:` skips on purpose | Add `PR_REVIEW_ENABLED` = `on` on the target repo's *Variables* tab. Fork PRs: expected, only branches inside the target repo are reviewed |
 | The PR shows **Approve workflows to run** | An outside contributor opened it (setup step 3) | Expected. Approving it still won't run a review, because the job is skipped |
 | The run fails right away with `Invalid input, <name> is not defined in the referenced workflow` | The caller passes a value the reviewer repo's `main` doesn't accept yet | Merge the reviewer repo change first ([Adding a new setting](#adding-a-new-setting-to-flow-2)), or remove that line from the caller |
 | The run fails right away, mentioning the called workflow | The `uses:` path, owner or `@main` is wrong | Compare the `uses:` line with the template, character by character |
@@ -333,5 +342,6 @@ PRs from outsiders.
 | Secrets | The caller passes only the API key secrets. Don't use `secrets: inherit`, which would pass every secret in the target repo. |
 | Upgrade timing | Target repos always run the reviewer repo's `main`. To control upgrades, replace `@main` in `uses:` *and* `ref: main` in the reusable checkout with the same tag or commit SHA. |
 | Manual run | The **Run workflow** button only appears once the file is on the target repo's default branch. A manual run has no PR, so it only runs a smoke test that checks the GitHub token and the API key. |
+| On/off | Set the target repo's `PR_REVIEW_ENABLED` variable to `on`. Unset or anything else means off (job skipped). Repos that copied the template before this switch existed keep running until they copy the new template. |
 | Debug logs | Set the target repo's `LOG_LEVEL` variable to `DEBUG`. Unset means INFO. |
 | Why two workflow files | The reviewer repo reviews itself with `pr-review.yml` and serves other repos with `pr-review-reusable.yml`. A single shared file would read `github.event.pull_request.*` from the wrong PR. |

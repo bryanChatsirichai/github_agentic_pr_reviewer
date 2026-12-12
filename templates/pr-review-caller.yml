@@ -27,11 +27,17 @@ concurrency:
 
 jobs:
   review:
+    # On/off switch: runs only when this repo's *variable* PR_REVIEW_ENABLED
+    # is `on`. Unset (the default) or any other value → job skipped, no LLM
+    # call. Applies to manual runs too.
     # Skip fork PRs. Not a security boundary (a fork PR can edit this file);
     # fork runs already get no secrets and a read-only token. This just avoids
     # a failing run on every outside PR.
     # Optional: append `&& github.base_ref == 'main'` to review only PRs into main.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      vars.PR_REVIEW_ENABLED == 'on' &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
 
     # A called workflow can never exceed the caller job's permissions.
     permissions:
