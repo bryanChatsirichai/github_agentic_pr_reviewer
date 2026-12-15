@@ -1,6 +1,6 @@
 # Implementation Roadmap — Setup to Prototype
 
-> **Status:** Draft
+> **Status:** Steps 0–10 done; Step 11 built, live checks in progress
 > **Companion to:** `agentic-pr-review-system-design.v1.md`
 > **Purpose:** Break the design into small, modular, verifiable steps. Each step is self-contained and can only depend on earlier steps. Finish a step → verify it → move on. No step requires hopping between unrelated parts of the codebase.
 
@@ -33,13 +33,13 @@ General rules:
 - [x] Step 3 — PR context builder
 - [x] Step 4 — First LLM review (no memory, no graph)
 - [x] Step 5 — Re-review on every commit (still stateless)
-- [x] Step 6 — Finding store (JSON memory)
+- [x] Step 6 — Finding store (state in bot PR comments)
 - [x] Step 7 — Wire memory into the review flow
 - [x] Step 8 — Incremental diff
 - [x] Step 9 — Finding re-check pass
 - [x] Step 9b — Inline review threads
 - [x] Step 10 — LangGraph graph skeleton
-- [ ] Step 11 — Tools layer
+- [ ] Step 11 — Tools layer (built, live checks in progress)
 - [ ] Step 12 — Critic (verification loop)
 - [ ] Step 13 — Judge + confidence policy
 - [ ] Step 14 — Specialized reviewers
@@ -122,7 +122,7 @@ Also adds `pygithub` via `uv add pygithub`.
 5. `post_review_comment(pr_number, body)` → single summary comment.
 6. Client is injected so tests can mock it; fixture covers one realistic PR.
 
-Note: this module is **orchestrator plumbing, not agent tools**. The pipeline calls it deterministically every run (Step 3 packs the results into `PRContext` for the agents). Agents never fetch PR data or post comments themselves — see design "Orchestrator data vs. agent tools". Agent tools arrive in Step 11 and work against the repo on disk.
+Note: this module is **orchestrator plumbing, not agent tools**. The pipeline calls it deterministically every run (Step 3 packs the results into `PRContext` for the agents). Agents never fetch PR data or post comments themselves — see design "Orchestrator data vs. agent tools". Agent tools arrive in Step 11 and work on a downloaded copy of the reviewed repo.
 
 **Done when:** Unit tests with mocked client pass for all six functions, and a manual run against a real test PR returns the correct diff.
 
@@ -494,8 +494,6 @@ tests/orchestrator/test_threads.py
 
 **Depends on:** Step 9b (behavior must be complete and green *before* restructuring).
 
-**Design and plan:** [`superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md`](superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md), [`superpowers/plans/2026-12-09-step-10-langgraph-skeleton.md`](superpowers/plans/2026-12-09-step-10-langgraph-skeleton.md).
-
 **Creates:**
 
 ```text
@@ -534,20 +532,46 @@ Decided 2026-12-09: equivalence is the offline Step 9 / 9b scenarios in `test_ma
 
 **Depends on:** Step 10.
 
+**Status (2026-12-15):** built and running on PR #17; not all live checks are done (below). How it works, with a diagram: [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md).
+
 **Creates:**
 
 ```text
-tools/git_tools.py         # git diff / log / show / blame (read-only subprocess wrappers)
-tools/repo_tools.py        # read_file(path, ref), search_code(query)
-tools/__init__.py
+clients/download_reviewed_repo.py   # download the reviewed repo at the head commit
+tools/repo_tools.py                 # build_repo_tools: search_code, read_file, list_files
+agents/tool_loop.py                 # look_up_code: lookups before the answer, with limits
+tests/clients/test_download_reviewed_repo.py
+tests/tools/test_repo_tools.py
+tests/agents/test_tool_loop.py
+docs/step-11/                       # architecture page and diagram
 ```
+(Plus edits: `factory.py` runs the lookups and falls back to the diff alone; `parser.py` gains `parse_complete_review`; `llm.py` gains `log_usage`; the `run_logic_reviewer` node and the reviewer prompt use the tools; `review_graph.py` logs each node's start and end. The graph's nodes and edges and the workflow files do not change.)
 
 **Tasks:**
-1. Implement the git and repo tools as plain functions (MCP-able later).
-2. Bind tools to the reviewer via the agent factory; add a "use tools to verify before reporting" instruction to the reviewer prompts.
-3. Enforce `MAX_TOOL_CALLS` (design section 11.5) in the tool-binding loop.
+1. Implement the repo tools as plain functions (MCP-able later).
+
+   **Done (2026-12-15).** Changed from the plan:
+   - The reviewed repo is downloaded first, because the reusable workflow checks out only the reviewer.
+   - No `git_diff`, `git_show`, `git_log` or `git_blame`; `list_files` is new.
+2. Bind the tools to the reviewer through the agent factory, and tell the prompt to check with them before reporting.
+
+   **Done (2026-12-15).** Lookups run first, the structured answer last. Any failure on the way falls back to the diff alone.
+3. Limit the lookups.
+
+   **Done (2026-12-15):** 20 rounds, 100 lookups, 60 minutes, set high on purpose for the prototype. They replace the planned `MAX_TOOL_CALLS = 20` and `MAX_REVIEW_TIME = 10 min`.
+
+The reasons for these choices are in the system design, section 10.
 
 **Done when:** A test PR where the bug is only visible outside the diff (e.g., caller passes bad input defined in another file) gets correctly found — impossible without tools.
+
+**Verification so far (2026-12-15):** `uv run pytest` — 446 passed, offline. All live checks used `gpt-6-luna`.
+
+- [x] **Cross-file bug, without a PR:** a made-up change from a fraction to a percentage broke a caller in an untouched file. Without tools the reviewer approved it (4 of 4 runs); with tools it reported the broken caller at the changed line (4 of 4 runs, 2-3 rounds, 3-4 lookups, 6,000-8,000 input tokens).
+- [x] **A real PR in this repo:** PR #17 at `0c9aee7`: 11 files, 3 rounds, 12 lookups, 52 s, 86,879 input tokens, 4 LLM calls. It found F001 (some provider errors skipped the fallback), and the next push F002 (refused lookups were counted). Both were real, and the bot marked both as fixed after the pushes that fixed them. The third review found F003 (an empty file read as one line), also real; its fix is not pushed yet. These runs did not have the prompt's "Looking up other code" section yet.
+- [ ] A cross-file bug on a PR ("Done when").
+- [ ] A PR in a repo that calls the reusable workflow, with the log showing lookups in that repo.
+- [ ] Limits lowered from the rounds and lookups seen on more PRs.
+- [ ] Google and Claude with tools.
 
 ---
 
@@ -562,7 +586,7 @@ tools/__init__.py
 ```text
 agents/reviewer_agents/prompts/critic.md
 ```
-(Plus a new node in `graph/nodes.py` and its loop edge in `graph/review_graph.py`.)
+(Plus a new node in `graph/nodes.py` and its loop edge in `graph/review_graph.py`. The critic needs the Step 11 download too, so it moves out of `run_logic_reviewer`.)
 
 **Tasks:**
 1. Critic node: for each finding, decide `confirmed | uncertain | rejected` + evidence note, using tools.
@@ -627,7 +651,7 @@ Deliberately out of scope until Step 14 is green:
 - Performance Reviewer (fourth agent)
 - MCP tool interface (tools are plain functions until this matters)
 - Testing tools that execute repo code (`npm test` etc.) — security review needed first
-- Reusable workflow / GitHub App for multi-repo (design section 4, deployment options)
+- GitHub App for multi-repo (design section 4, deployment options; the reusable workflow is built)
 - SQLite/PostgreSQL memory
 - `/ai-review` commands, auto-fix, PR metrics
 

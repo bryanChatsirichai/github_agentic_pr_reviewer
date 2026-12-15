@@ -55,7 +55,7 @@ def build_repo_tools(repo_folder: Path, commit_sha: str) -> list[BaseTool]:
             raise ToolException(f"{path} is a binary file")
         # Not splitlines(): it also breaks at form feeds and U+2028, which
         # would shift the numbers away from the diff's.
-        lines = text.removesuffix("\n").split("\n")
+        lines = text.removesuffix("\n").split("\n") if text else []
         start = max(start_line, 1)
         wanted = [
             f"{number:>5} {line}"

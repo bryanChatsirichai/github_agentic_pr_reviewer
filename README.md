@@ -1,8 +1,8 @@
 # Agentic PR Reviewer
 
-An LLM reviewer for GitHub pull requests. It remembers its earlier findings, reviews only new changes, and runs as a LangGraph graph.
+An LLM reviewer for GitHub pull requests. It remembers its earlier findings, reviews only new changes, can look up code outside the diff, and runs as a LangGraph graph.
 
-Docs: [multi-repo setup](docs/multi-repo-integration.md) · [LLM providers](docs/llm-providers.md) · [design](docs/agentic-pr-review-system-design.v1.md) · [roadmap](docs/implementation-roadmap.md) · [framework decision](docs/framework-decision.md)
+Docs: [multi-repo setup](docs/multi-repo-integration.md) · [LLM providers](docs/llm-providers.md) · [design](docs/agentic-pr-review-system-design.v1.md) · [how it looks up code](docs/step-11/step-11-architecture.md) · [roadmap](docs/implementation-roadmap.md) · [framework decision](docs/framework-decision.md)
 
 ## Use it on your repository
 
@@ -39,6 +39,8 @@ load_review_state → build_pr_context ──(nothing new)──→ end
   → run_logic_reviewer → dedupe_and_file_new_findings → post_summary_comment
   → sync_inline_threads → end
 ```
+
+The logic reviewer starts from the diff. To check who uses the changed code, it can read and search the repo at the PR's head commit ([how it works](docs/step-11/step-11-architecture.md)).
 
 Findings are stored in a hidden block in the bot's own PR comment, not by LangGraph. This repo reviews its own PRs with [`pr-review.yml`](.github/workflows/pr-review.yml). Other repos call [`pr-review-reusable.yml`](.github/workflows/pr-review-reusable.yml).
 

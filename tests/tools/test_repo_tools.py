@@ -17,6 +17,8 @@ FILES = {
     "web/app.ts": "load()\n",
     "web/pages/[id]/view.ts": "load()\n",
     "busy.txt": "hit\n" * 60,
+    "empty.txt": "",
+    "blank_line.txt": "\n",
     **{f"many/file_{n:02}.txt": "common\n" for n in range(60)},
 }
 
@@ -43,6 +45,11 @@ def test_read_file_numbers_the_lines(run) -> None:
         "success",
         "src/billing.py (3 lines)\n    1 \n    2 \n    3 send(get_user(1).email)",
     )
+
+
+def test_read_file_tells_an_empty_file_from_a_blank_line(run) -> None:
+    assert run("read_file", path="empty.txt") == ("success", "empty.txt (0 lines)")
+    assert run("read_file", path="blank_line.txt") == ("success", "blank_line.txt (1 lines)\n    1 ")
 
 
 def test_read_file_returns_only_the_requested_lines(run) -> None:

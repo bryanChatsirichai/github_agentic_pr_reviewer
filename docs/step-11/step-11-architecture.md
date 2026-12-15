@@ -31,6 +31,8 @@ AI gives its review          "Checkout still treats the discount as a fraction",
 
 From the diff alone, the reviewer approved this change.
 
+The finding sits on the changed line, not in `checkout/total.py`, because GitHub accepts inline comments only inside the diff. The description names the file that breaks.
+
 ## Who does what
 
 | Part | File | Job |
@@ -38,7 +40,7 @@ From the diff alone, the reviewer approved this change.
 | Node | `graph/nodes.py` · `run_logic_reviewer_node` | Downloads the repo, builds the tools, runs the reviewer |
 | Download | `clients/download_reviewed_repo.py` | Fetches the reviewed repo at the PR's head commit, without history, and deletes it afterwards |
 | Tools | `tools/repo_tools.py` | Look things up in that commit |
-| Loop | `agents/tool_loop.py` | Passes requests and results between the AI and the tools, and applies the limits |
+| Loop | `agents/tool_loop.py` | Passes requests and results between the AI and the tools, and applies the limits. Lookups come first and the review last, because a call that demands the finished review leaves the AI no way to ask |
 | Reviewer | `agents/reviewer_agents/factory.py` · `Reviewer` | Turns the AI's answer into a `ReviewResult`; falls back to the diff alone |
 
 The AI decides whether to look something up and what. Our code decides where: always the downloaded commit.
@@ -55,6 +57,8 @@ Each result is also cut at 10,000 characters. A cut result always says that some
 
 In patterns, `*` also matches across folders, so `src/*.py` covers every `.py` file under `src`.
 
+The tools see one repo at one commit. They cannot see git history, other repos, installed packages or submodules, and Git LFS files show as pointer text.
+
 ## Rounds, lookups and limits
 
 - A **lookup** is one use of a tool.
@@ -68,14 +72,33 @@ Every round sends the whole conversation again, so rounds cost more than lookups
 | Lookups, in total | 100 |
 | Time | 60 minutes |
 
-These are a safety stop, set high for the prototype. Each review logs a line such as `[tool] 3 round(s), 4 lookup(s), 12 s, 7986 input tokens`; use those to choose lower values in `agents/tool_loop.py`.
+These are a safety stop, set high for the prototype. Choose lower values in `agents/tool_loop.py` from what the logs show.
+
+## In the logs
+
+The first PR #17 run (11 changed files), in today's log format and shortened:
+
+```text
+[node-6] run_logic_reviewer: start
+[download] 0c9aee7424 ready for lookups
+[agent] calling reviewer_agent (logic-reviewer) on the full diff, 30932 chars, 3 tool(s)
+[tool] {"read_file": {"path": "graph/nodes.py", "start_line": 160, "line_count": 80}}
+...
+[tool] 3 round(s), 12 lookup(s), 52 s, 86879 input tokens
+[review] 1 finding(s), rating=request_changes
+[node-6] run_logic_reviewer: done in 53.4 s
+...
+[done] exit 0 — review posted, 4 LLM call(s), 3 round(s), 12 lookup(s)
+```
+
+Each `[tool]` line with a tool name is one lookup; the results are not logged. The last line totals the whole run.
 
 ## When something fails
 
 | Failure | Result |
 |---|---|
 | The download fails | Review from the diff alone |
-| An AI call fails, or its answer is unusable, while tools are in use | Review again from the diff alone |
+| Anything goes wrong while the AI has tools, including an unusable answer | Review again from the diff alone |
 | The AI call on the diff alone fails | The run fails and posts nothing, as before Step 11 |
 | A lookup is invalid (no such file, unknown tool) | The AI gets an error message and continues |
 
@@ -86,4 +109,4 @@ These are a safety stop, set high for the prototype. Each review logs a line suc
 - The tools are read-only and never run the reviewed repo's code.
 - A secret committed to the reviewed repo is not protected: the AI can read it like any other file.
 
-More detail: [system design, section 11.4](../agentic-pr-review-system-design.v1.md#114-tools-step-11). Status and open checks: [roadmap, Step 11](../implementation-roadmap.md).
+Why it is built this way: [system design, section 10](../agentic-pr-review-system-design.v1.md#10-design-decisions). Status and open checks: [roadmap, Step 11](../implementation-roadmap.md).
