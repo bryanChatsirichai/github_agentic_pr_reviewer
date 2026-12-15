@@ -75,7 +75,7 @@ The reviewer keeps its memory of a PR (findings, their IDs and statuses) in a hi
 - **Visible review:** the summary people read. It gets what the memory leaves, about 25,500 chars.
 - **Hidden memory:** `<!-- ai-review-state:v1 {...} -->`, capped by `MAX_STATE_BLOCK_CHARS` in `orchestrator/memory.py`.
 
-Each new comment holds the **full** memory so far, not just the changes. The next run reads only the newest bot comment:
+Each new comment holds the **full** memory so far, not just the changes. The next run reads the newest bot comment that holds a valid memory:
 
 ```
 Commit 1 → Comment #1   memory: F001, F002, F003
