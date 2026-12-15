@@ -11,7 +11,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from langchain_core.exceptions import ModelError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
@@ -68,7 +67,9 @@ class Reviewer:
         if self.tools:
             try:
                 return self._review_with_lookups(messages)
-            except (ModelError, FindingParseError) as exc:
+            # Not only ModelError: providers also raise errors LangChain does not
+            # map to it, such as "request too large" after many lookups.
+            except Exception as exc:
                 flow.warning(
                     "[tool] no review with lookups, reviewing from the diff only — %s: %s",
                     type(exc).__name__,

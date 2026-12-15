@@ -22,6 +22,9 @@ post_summary_comment          ``[post]`` ``[exit]``
 sync_inline_threads           ``[threads]``
 ============================  ==========================================
 
+Each node's lines sit between ``[node-x] <name>: start`` and ``… done in 1.2 s``.
+A start without a done is the node that failed.
+
 Every LLM agent built or skipped logs an ``[agent]`` line, and every status
 change a ``[status]`` line.
 
@@ -53,6 +56,10 @@ Errors from GitHub and the LLM layers propagate out of ``invoke`` unchanged;
 so the review state is not saved either.
 """
 
+import logging
+import time
+from collections.abc import Callable
+
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
@@ -69,19 +76,27 @@ from graph.nodes import (
     sync_inline_threads_node,
 )
 
+flow = logging.getLogger("pr-reviewer.flow")
+
+#: In run order: the position is the number in the node's ``[node-x]`` log lines.
+NODES: list[tuple[str, Callable[[ReviewGraphState], dict]]] = [
+    ("load_review_state", load_review_state_node),
+    ("build_pr_context", build_pr_context_node),
+    ("read_review_threads", read_review_threads_node),
+    ("recheck_previous_findings", recheck_previous_findings_node),
+    ("check_developer_explanations", check_developer_explanations_node),
+    ("run_logic_reviewer", run_logic_reviewer_node),
+    ("dedupe_and_file_new_findings", dedupe_and_file_new_findings_node),
+    ("post_summary_comment", post_summary_comment_node),
+    ("sync_inline_threads", sync_inline_threads_node),
+]
+
 
 def build_review_graph() -> CompiledStateGraph:
     """Wire the nodes in run order; the only branch ends a noop run early."""
     builder = StateGraph(ReviewGraphState)
-    builder.add_node("load_review_state", load_review_state_node)
-    builder.add_node("build_pr_context", build_pr_context_node)
-    builder.add_node("read_review_threads", read_review_threads_node)
-    builder.add_node("recheck_previous_findings", recheck_previous_findings_node)
-    builder.add_node("check_developer_explanations", check_developer_explanations_node)
-    builder.add_node("run_logic_reviewer", run_logic_reviewer_node)
-    builder.add_node("dedupe_and_file_new_findings", dedupe_and_file_new_findings_node)
-    builder.add_node("post_summary_comment", post_summary_comment_node)
-    builder.add_node("sync_inline_threads", sync_inline_threads_node)
+    for number, (name, node) in enumerate(NODES, start=1):
+        builder.add_node(name, _with_start_and_done_logs(number, name, node))
 
     builder.add_edge(START, "load_review_state")
     builder.add_edge("load_review_state", "build_pr_context")
@@ -96,6 +111,21 @@ def build_review_graph() -> CompiledStateGraph:
     builder.add_edge("post_summary_comment", "sync_inline_threads")
     builder.add_edge("sync_inline_threads", END)
     return builder.compile()
+
+
+def _with_start_and_done_logs(
+    number: int, name: str, node: Callable[[ReviewGraphState], dict]
+) -> Callable[[ReviewGraphState], dict]:
+    """Wrap ``node`` so the log lines between its start and done are its own work."""
+
+    def logged_node(graph_state: ReviewGraphState) -> dict:
+        flow.info("[node-%d] %s: start", number, name)
+        started = time.monotonic()
+        update = node(graph_state)
+        flow.info("[node-%d] %s: done in %.1f s", number, name, time.monotonic() - started)
+        return update
+
+    return logged_node
 
 
 def route_after_pr_context(graph_state: ReviewGraphState) -> str:

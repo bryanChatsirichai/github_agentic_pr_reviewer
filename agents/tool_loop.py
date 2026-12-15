@@ -13,13 +13,21 @@ from agents.llm import log_usage
 
 flow = logging.getLogger("pr-reviewer.flow")
 
-__all__ = ["look_up_code"]
+__all__ = ["look_up_code", "lookup_totals"]
 
 # A safety stop for a model that never stops asking, set high on purpose:
 # lower them once the [tool] summary lines show what real PRs need.
 MAX_ROUNDS = 20
 MAX_LOOKUPS = 100
 MAX_SECONDS = 60 * 60
+
+#: Rounds and lookups of every loop in this process (one review run).
+_totals = {"rounds": 0, "lookups": 0}
+
+
+def lookup_totals() -> tuple[int, int]:
+    """Rounds and lookups made so far, across all agents."""
+    return _totals["rounds"], _totals["lookups"]
 
 
 def look_up_code(
@@ -49,6 +57,9 @@ def look_up_code(
             answer = reply
             break
         rounds += 1
+        # Counted as they happen, so a provider error later on keeps them.
+        _totals["rounds"] += 1
+        _totals["lookups"] += len(reply.tool_calls)
         conversation.append(reply)
         # Providers reject a conversation where a request has no result, so
         # those over the limit are answered too.
