@@ -10,6 +10,7 @@ import logging
 from github import GithubException
 
 from agents.reviewer_agents.factory import build_reviewer
+from clients.download_reviewed_repo import download_reviewed_repo
 from clients.github import (
     get_file_content,
     get_merge_base_sha,
@@ -51,6 +52,7 @@ from orchestrator.threads import (
     thread_replies,
     threads_by_finding,
 )
+from tools.repo_tools import build_repo_tools
 
 flow = logging.getLogger("pr-reviewer.flow")
 
@@ -190,17 +192,21 @@ def check_developer_explanations_node(graph_state: ReviewGraphState) -> dict:
 
 
 def run_logic_reviewer_node(graph_state: ReviewGraphState) -> dict:
-    """Ask the logic reviewer for new issues in the diff."""
+    """Ask the logic reviewer for new issues in the diff. It can look up
+    other code of the repo at the head commit, if that could be downloaded."""
     pr_context = graph_state.pr_context
     reviewer_name = "logic-reviewer"
-    reviewer_agent = build_reviewer(reviewer_name)
-    flow.info(
-        "[agent] calling reviewer_agent (%s) on the %s diff, %d chars",
-        reviewer_name,
-        pr_context.diff_mode,
-        len(pr_context.diff),
-    )
-    review_result = reviewer_agent.review(pr_context)
+    with download_reviewed_repo(pr_context.head_sha) as repo_folder:
+        tools = build_repo_tools(repo_folder, pr_context.head_sha) if repo_folder else []
+        reviewer_agent = build_reviewer(reviewer_name, tools)
+        flow.info(
+            "[agent] calling reviewer_agent (%s) on the %s diff, %d chars, %d tool(s)",
+            reviewer_name,
+            pr_context.diff_mode,
+            len(pr_context.diff),
+            len(tools),
+        )
+        review_result = reviewer_agent.review(pr_context)
     flow.info(
         "[review] %d finding(s), rating=%s",
         len(review_result.findings),

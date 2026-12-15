@@ -16,7 +16,7 @@ build_pr_context              ``[route]`` ``[context]``, ``[exit]`` on noop
 read_review_threads           ``[threads]``
 recheck_previous_findings     ``[skip-check]`` ``[recheck]`` ``[status]``
 check_developer_explanations  ``[explain]`` ``[status]``
-run_logic_reviewer            ``[review]``
+run_logic_reviewer            ``[download]`` ``[tool]`` ``[review]``
 dedupe_and_file_new_findings  ``[dedupe]`` ``[file]``
 post_summary_comment          ``[post]`` ``[exit]``
 sync_inline_threads           ``[threads]``

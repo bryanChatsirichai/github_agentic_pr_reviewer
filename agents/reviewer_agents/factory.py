@@ -1,26 +1,34 @@
 """Reviewer factory — binds a prompt file to a chat model.
 
 ``build_reviewer(name)`` turns a prompt file in
-``agents/reviewer_agents/prompts/`` into a runnable reviewer. No tools
-and no conversation history yet — the prompt stays a single turn.
+``agents/reviewer_agents/prompts/`` into a runnable reviewer, optionally
+with tools to look up code outside the diff.
 """
 
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from langchain_core.exceptions import ModelError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.tools import BaseTool
 
-from agents.llm import get_llm
-from agents.reviewer_agents.parser import FindingParseError, parse_review
-from models.finding import Finding
+from agents.llm import get_llm, log_usage
+from agents.reviewer_agents.parser import (
+    FindingParseError,
+    parse_complete_review,
+    parse_review,
+)
+from agents.tool_loop import look_up_code
 from models.pr_context import PRContext
 from models.review_result import ReviewResult
 from models.stored_finding import KNOWN_ISSUE_STATUSES
 
 logger = logging.getLogger("pr-reviewer.reviewer")
+flow = logging.getLogger("pr-reviewer.flow")
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
@@ -31,21 +39,21 @@ class Reviewer:
 
     ``name`` is the prompt file's stem (e.g. ``"logic-reviewer"``); with
     multiple reviewers it becomes each finding's ``source_reviewer`` tag.
+    Without ``tools`` it reviews from the diff alone.
     """
 
     name: str
     system_prompt: str
     llm: BaseChatModel
+    tools: Sequence[BaseTool] = ()
 
     def review(self, context: PRContext) -> ReviewResult:
         """Review a PR and return the verdict: overall rating + findings.
 
-        The schema is enforced by the provider via ``with_structured_output``
-        (json_schema for OpenAI/Google, a forced tool call for Anthropic).
-        When that yields nothing usable, the raw reply goes through
-        ``parse_review``'s text repair. If both fail, retries once with the
-        error fed back; a second failure raises ``FindingParseError`` — a
-        fatal review error, reported to the user as a failed run.
+        With tools, the model may look up other code first. If that ends in
+        a provider error (rate limit, conversation too long, no tool support)
+        or an unusable answer, it starts again from the diff alone, so
+        lookups never cost a review that would work without them.
         """
         user_message = render_pr_context(context)
         # DEBUG preview of what we actually send: length + head. The tail is
@@ -57,6 +65,38 @@ class Reviewer:
             user_message[:1500],
         )
         messages = [SystemMessage(self.system_prompt), HumanMessage(user_message)]
+        if self.tools:
+            try:
+                return self._review_with_lookups(messages)
+            except (ModelError, FindingParseError) as exc:
+                flow.warning(
+                    "[tool] no review with lookups, reviewing from the diff only — %s: %s",
+                    type(exc).__name__,
+                    exc,
+                )
+        return self._ask_for_review(messages)
+
+    def _review_with_lookups(self, messages: list[BaseMessage]) -> ReviewResult:
+        """Look up code, then return the review.
+
+        Two stages, because a structured call leaves the model no way to ask
+        for a lookup. The second is skipped when the model already replied
+        with a complete review.
+        """
+        conversation, reply = look_up_code(self.llm, messages, self.tools)
+        result = parse_complete_review(reply.content) if reply else None
+        return result or self._ask_for_review(conversation)
+
+    def _ask_for_review(self, messages: list[BaseMessage]) -> ReviewResult:
+        """Ask for the review as a ``ReviewResult``.
+
+        The schema is enforced by the provider via ``with_structured_output``
+        (json_schema for OpenAI/Google, a forced tool call for Anthropic).
+        When that yields nothing usable, the raw reply goes through
+        ``parse_review``'s text repair. If both fail, retries once with the
+        error fed back; a second failure raises ``FindingParseError`` — a
+        fatal review error, reported to the user as a failed run.
+        """
         result, error = self._invoke(messages)
         if result is not None:
             return result
@@ -89,17 +129,7 @@ class Reviewer:
             messages
         )
         reply = output["raw"]
-        # Token counts are the receipt that the context actually reached the
-        # model: input_tokens should scale with the diff size (roughly
-        # chars/4). A few hundred input tokens means the context was dropped
-        # somewhere upstream.
-        usage = getattr(reply, "usage_metadata", None) or {}
-        if usage:
-            logger.info(
-                "LLM usage: input=%s output=%s tokens",
-                usage.get("input_tokens"),
-                usage.get("output_tokens"),
-            )
+        log_usage(reply)
         if output["parsed"] is not None:
             return output["parsed"], ""
         # No schema-valid output (e.g. the model answered in text instead of
@@ -112,7 +142,7 @@ class Reviewer:
             return None, str(output["parsing_error"] or exc)
 
 
-def build_reviewer(name: str) -> Reviewer:
+def build_reviewer(name: str, tools: Sequence[BaseTool] = ()) -> Reviewer:
     """Build a reviewer from ``agents/reviewer_agents/prompts/<name>.md`` + ``get_llm()``.
 
     Raises FileNotFoundError if no prompt file exists for ``name``.
@@ -122,6 +152,7 @@ def build_reviewer(name: str) -> Reviewer:
         name=name,
         system_prompt=prompt_path.read_text().strip(),
         llm=get_llm(),
+        tools=tools,
     )
 
 

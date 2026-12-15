@@ -1,10 +1,14 @@
 """LLM factory — the one place that turns env config into a chat model."""
 
+import logging
 import os
 
 from langchain.chat_models import init_chat_model
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+
+logger = logging.getLogger("pr-reviewer.llm")
 
 #: Per-provider env wiring. MODEL_PROVIDER picks the entry; prefix is the
 #: langchain provider id for init_chat_model's "provider:model" string.
@@ -26,11 +30,11 @@ PROVIDERS: dict[str, dict[str, str]] = {
         "prefix": "anthropic",
         "key_env": "ANTHROPIC_API_KEY",
         "model_env": "CLAUDE_MODEL",
-        "default_model": "claude-haiku-4.5",  # safest tool-calling
+        "default_model": "claude-haiku-4-5",  # safest tool-calling
     },
 }
 
-__all__ = ["PROVIDERS", "get_llm", "llm_call_count", "resolve_model"]
+__all__ = ["PROVIDERS", "get_llm", "llm_call_count", "log_usage", "resolve_model"]
 
 
 class _CallCounter(BaseCallbackHandler):
@@ -56,6 +60,25 @@ _counter = _CallCounter()
 def llm_call_count() -> int:
     """Number of LLM requests made so far by models from ``get_llm``."""
     return _counter.calls
+
+
+def log_usage(reply: AIMessage) -> int:
+    """Log a reply's token counts; return its input tokens (0 if not reported).
+
+    The receipt that the context reached the model: input should scale with
+    the diff (roughly chars/4), so a few hundred means it was dropped
+    somewhere upstream. ``cached`` is the part billed at a discount.
+    """
+    usage = getattr(reply, "usage_metadata", None)
+    if not usage:
+        return 0
+    logger.info(
+        "LLM usage: input=%s (cached=%s) output=%s tokens",
+        usage["input_tokens"],
+        usage.get("input_token_details", {}).get("cache_read", 0),
+        usage["output_tokens"],
+    )
+    return usage["input_tokens"]
 
 
 def resolve_model() -> tuple[str, str]:
