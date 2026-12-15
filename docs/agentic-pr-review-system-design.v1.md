@@ -86,7 +86,7 @@ flowchart LR
 | D Incremental + re-check | 8 | Incremental diff (full / incremental / noop) | ✅ |
 | | 9 | Re-check pass, developer explanations, status labels, "Overall" counts open findings | ✅ |
 | | 9b | Inline review threads, thread replies as explanations | ✅ threads are resolved by hand (section 11.2) |
-| E Agentic structure | 10 | LangGraph graph skeleton: the same review run as 9 nodes (section 11.3) | 🚧 built, live check pending |
+| E Agentic structure | 10 | LangGraph graph skeleton: the same review run as 9 nodes (section 11.3) | ✅ |
 | | 11–14 | Tools, critic, judge, specialised reviewers | 📋 |
 
 Task lists and verification records per step: [`implementation-roadmap.md`](implementation-roadmap.md).

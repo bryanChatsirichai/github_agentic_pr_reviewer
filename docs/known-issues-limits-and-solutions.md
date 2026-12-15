@@ -6,7 +6,7 @@ Issues and limits found while testing the reviewer, why they happen, and what co
 
 | # | Issue | Severity | Status | Recommended fix |
 |---|---|---|---|---|
-| 1 | [Inline comments land on the wrong line](#1-inline-comments-land-on-the-wrong-line) | Major | Fixed, live check pending | Done: the diff lines are numbered before they reach the model |
+| 1 | [Inline comments land on the wrong line](#1-inline-comments-land-on-the-wrong-line) | Major | Fixed, verified live | Done: the diff lines are numbered before they reach the model |
 | 2 | [Hidden memory has a size limit](#2-hidden-memory-has-a-size-limit) | Minor (rare) | Accepted | Compress the memory if it ever overflows |
 | 3 | [Long descriptions are cut off in inline comments](#3-long-descriptions-are-cut-off-in-inline-comments) | Minor | Mitigated | Done: higher cap and shorter descriptions in the prompt |
 
@@ -55,7 +55,7 @@ To verify: push the fix to a test PR like #12 and check that the comments land o
 
 ### Status
 
-Fix 1 is done: `number_diff_lines` in `agents/reviewer_agents/factory.py` numbers the diff in the reviewer's prompt, and the reviewer prompt tells the model to copy the number. Unit tests cover removed lines, several `@@` blocks, `+++` file headers and one-line hunks. On the `tests/fixtures` PR the diff grows by about 12%. Still to do: the live check on a test PR, then fix 3 if lines are still wrong.
+Fix 1 is done: `number_diff_lines` in `agents/reviewer_agents/factory.py` numbers the diff in the reviewer's prompt, and the reviewer prompt tells the model to copy the number. Unit tests cover removed lines, several `@@` blocks, `+++` file headers and one-line hunks. On the `tests/fixtures` PR the diff grows by about 12%. Verified live (2026-12-09) on PR #16, which reused PR #12's file: the comments landed on lines 6, 13 and 18, the lines holding the bugs. Fix 3 is not needed unless wrong lines show up again.
 
 ---
 
