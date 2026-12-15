@@ -4,6 +4,8 @@ GitHub and the LLM are replaced by stubs via monkeypatch. Posting is stubbed
 at ``clients.github`` so the real ``save_memory`` still appends the state.
 """
 
+from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -52,6 +54,7 @@ def stub_review(monkeypatch):
     monkeypatch.setattr(nodes_module, "get_file_content", lambda path, ref: "line\n" * 20)
     monkeypatch.setattr(nodes_module, "get_merge_base_sha", lambda base, head: "mergebase789")
     monkeypatch.setattr(nodes_module, "get_pr_comments", lambda pr: [])
+    monkeypatch.setattr(nodes_module, "download_reviewed_repo", lambda sha: nullcontext(None))
     monkeypatch.setattr(
         nodes_module,
         "build_rechecker",
@@ -62,7 +65,7 @@ def stub_review(monkeypatch):
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(overall_rating="comment", findings=[make_finding()])
         ),
     )
@@ -111,7 +114,7 @@ def test_main_files_new_findings_into_the_posted_state(monkeypatch, stub_review)
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
         ),
     )
@@ -139,7 +142,7 @@ def test_main_shows_the_stored_line_when_it_was_coerced(monkeypatch, stub_review
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(
                 overall_rating="comment", findings=[make_finding(line=0)]
             )
@@ -227,7 +230,7 @@ def test_main_resolves_findings_in_deleted_files(monkeypatch, stub_review) -> No
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: seen.update(previous=ctx.previous_findings)
             or ReviewResult(overall_rating="approve", findings=[])
         ),
@@ -393,6 +396,87 @@ def test_main_reviews_against_the_loaded_state(monkeypatch, stub_review) -> None
     assert seen["state"] is previous
 
 
+@pytest.mark.parametrize(
+    "folder, expected_tools",
+    [
+        (Path("my-app"), ["read_file", "search_code", "list_files"]),
+        # The download failed: review from the diff, as without tools.
+        (None, []),
+    ],
+)
+def test_main_gives_the_reviewer_tools_for_the_head_commit(
+    monkeypatch, stub_review, folder, expected_tools
+) -> None:
+    seen = {}
+
+    def download(commit_sha):
+        seen["sha"] = commit_sha
+        return nullcontext(folder)
+
+    def build(name, tools):
+        seen["tools"] = [t.name for t in tools]
+        return SimpleNamespace(review=lambda ctx: ReviewResult(overall_rating="approve"))
+
+    monkeypatch.setattr(nodes_module, "download_reviewed_repo", download)
+    monkeypatch.setattr(nodes_module, "build_reviewer", build)
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+    assert seen == {"sha": make_context().head_sha, "tools": expected_tools}
+
+
+def node_log_lines(caplog) -> list[str]:
+    """The ``[node-x]`` lines of a run, without their times."""
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[node-")]
+    return [line.split(" in ")[0] for line in lines]
+
+
+def test_main_logs_when_each_node_starts_and_finishes(stub_review, caplog) -> None:
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    lines = node_log_lines(caplog)
+    assert lines[:4] == [
+        "[node-1] load_review_state: start",
+        "[node-1] load_review_state: done",
+        "[node-2] build_pr_context: start",
+        "[node-2] build_pr_context: done",
+    ]
+    assert len(lines) == 18
+    assert lines[-1] == "[node-9] sync_inline_threads: done"
+
+
+@pytest.mark.parametrize("provider_fails, tag", [(False, "[done]"), (True, "[failed]")])
+def test_main_ends_with_the_totals_of_the_run(
+    monkeypatch, stub_review, caplog, provider_fails, tag
+) -> None:
+    monkeypatch.setattr(main_module.llm, "llm_call_count", lambda: 4)
+    monkeypatch.setattr(main_module, "lookup_totals", lambda: (3, 12))
+    if provider_fails:
+        def fail(ctx):
+            raise ModelRateLimitError("slow down")
+
+        monkeypatch.setattr(
+            nodes_module, "build_reviewer", lambda name, tools: SimpleNamespace(review=fail)
+        )
+
+    main(["--pr", "42", "--event", "opened"])
+
+    last = caplog.records[-1].getMessage()
+    assert last.startswith(tag)
+    assert "4 LLM call(s), 3 round(s), 12 lookup(s)" in last
+
+
+def test_main_logs_no_done_line_for_the_node_that_failed(
+    monkeypatch, stub_review, caplog
+) -> None:
+    def fail(pr, state):
+        raise GithubException(500, {"message": "down"})
+
+    monkeypatch.setattr(nodes_module, "build_context", fail)
+
+    assert main(["--pr", "42", "--event", "opened"]) == 1
+    assert node_log_lines(caplog)[-1] == "[node-2] build_pr_context: start"
+
+
 def test_main_skips_a_noop_diff(monkeypatch, stub_review) -> None:
     # Nothing new to review (e.g. "Re-run job" at the same SHA): no LLM
     # call, no second comment, exit 0.
@@ -401,7 +485,7 @@ def test_main_skips_a_noop_diff(monkeypatch, stub_review) -> None:
         nodes_module, "build_context", lambda pr, state: make_context(diff_mode="noop", diff="")
     )
 
-    def must_not_review(name):
+    def must_not_review(name, tools):
         raise AssertionError("an already-reviewed commit must not reach the LLM")
 
     monkeypatch.setattr(nodes_module, "build_reviewer", must_not_review)
@@ -430,7 +514,7 @@ def test_main_shows_previous_findings_to_the_reviewer(monkeypatch, stub_review) 
         return ReviewResult(overall_rating="approve")
 
     monkeypatch.setattr(
-        nodes_module, "build_reviewer", lambda name: SimpleNamespace(review=review)
+        nodes_module, "build_reviewer", lambda name, tools: SimpleNamespace(review=review)
     )
 
     assert main(["--pr", "42", "--event", "synchronize"]) == 0
@@ -446,7 +530,7 @@ def test_main_fetches_each_file_with_findings_once(monkeypatch, stub_review) -> 
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(overall_rating="comment", findings=findings)
         ),
     )
@@ -472,7 +556,7 @@ def test_main_does_not_list_a_new_finding_as_previous(monkeypatch, stub_review) 
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
         ),
     )
@@ -497,7 +581,7 @@ def test_main_fetches_a_head_file_once_for_recheck_and_filing(monkeypatch, stub_
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
         ),
     )
@@ -573,7 +657,7 @@ def test_main_exits_1_on_unparseable_reviewer_output(monkeypatch, stub_review) -
         raise FindingParseError("invalid JSON")
 
     monkeypatch.setattr(
-        nodes_module, "build_reviewer", lambda name: SimpleNamespace(review=raise_parse_error)
+        nodes_module, "build_reviewer", lambda name, tools: SimpleNamespace(review=raise_parse_error)
     )
     monkeypatch.setattr(github_client, "post_review_comment", must_not_post)
 
@@ -587,7 +671,7 @@ def test_main_exits_1_on_an_llm_provider_error(monkeypatch, stub_review) -> None
         raise ModelRateLimitError("429 Too Many Requests")
 
     monkeypatch.setattr(
-        nodes_module, "build_reviewer", lambda name: SimpleNamespace(review=raise_rate_limit)
+        nodes_module, "build_reviewer", lambda name, tools: SimpleNamespace(review=raise_rate_limit)
     )
     monkeypatch.setattr(github_client, "post_review_comment", must_not_post)
 
@@ -659,7 +743,7 @@ def test_main_resolves_the_thread_of_a_fixed_finding(monkeypatch, stub_review) -
     monkeypatch.setattr(  # nothing new: the only finding is the fixed one
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
         ),
     )
@@ -697,7 +781,7 @@ def test_main_dismisses_a_finding_explained_in_its_thread(monkeypatch, stub_revi
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
         ),
     )
@@ -773,7 +857,7 @@ def test_main_keeps_the_reply_when_the_token_cannot_resolve(monkeypatch, stub_re
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
-        lambda name: SimpleNamespace(
+        lambda name, tools: SimpleNamespace(
             review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
         ),
     )

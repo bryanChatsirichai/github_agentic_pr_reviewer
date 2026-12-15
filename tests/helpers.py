@@ -5,12 +5,14 @@ like PyGithub's, built from ``fixtures/pr-42.json``.
 """
 
 import json
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from github import GithubException
+from langchain_core.messages import AIMessage
 
 from models.context_summary import ContextSummary
 from models.finding import Finding, FindingStatus, Severity
@@ -48,6 +50,37 @@ def make_fake_pr(fixture: dict) -> SimpleNamespace:
         ],
         create_issue_comment=MagicMock(return_value=SimpleNamespace(id=777)),
     )
+
+
+def make_git_repo(
+    folder: Path, files: dict[str, str], *, symlinks: dict[str, str] | None = None
+) -> str:
+    """Create a real git repo at ``folder`` with one commit; return its SHA.
+
+    ``symlinks`` (name → target) are written straight into git's index, so
+    they work on Windows too, where creating one on disk needs extra rights.
+    """
+
+    def git(*args: str, stdin: str | None = None) -> str:
+        done = subprocess.run(
+            ["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+             "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
+            input=stdin, check=True, capture_output=True, text=True, encoding="utf-8",
+        )
+        return done.stdout.strip()
+
+    folder.mkdir(parents=True, exist_ok=True)
+    git("init", "-q")
+    for name, text in files.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode())
+    git("add", "-A")
+    for name, target in (symlinks or {}).items():
+        blob = git("hash-object", "-w", "--stdin", stdin=target)
+        git("update-index", "--add", "--cacheinfo", f"120000,{blob},{name}")
+    git("commit", "-q", "-m", "test commit")
+    return git("rev-parse", "HEAD")
 
 
 def make_repo(pr) -> MagicMock:
@@ -147,3 +180,35 @@ def make_context(**overrides) -> PRContext:
         summary=ContextSummary(diff_size=36, file_list=["src/cli.py", "src/fibonacci.py"]),
     )
     return PRContext(**(fields | overrides))
+
+
+class ScriptedToolModel:
+    """A chat model with tools bound: replays ``replies`` and records each call.
+
+    A reply is an AIMessage, or an exception to raise.
+    """
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def bind_tools(self, tools):
+        return self
+
+    def invoke(self, messages):
+        self.calls.append(list(messages))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def lookup_request(*texts: str) -> AIMessage:
+    """A model reply asking for one ``search`` lookup per text."""
+    return AIMessage(
+        "",
+        tool_calls=[
+            {"name": "search", "args": {"text": text}, "id": f"call-{n}"}
+            for n, text in enumerate(texts)
+        ],
+    )

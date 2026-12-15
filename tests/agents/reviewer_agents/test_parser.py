@@ -1,10 +1,14 @@
-"""Unit tests for agents.reviewer_agents.parser.parse_review."""
+"""Unit tests for agents.reviewer_agents.parser."""
 
 import json
 
 import pytest
 
-from agents.reviewer_agents.parser import FindingParseError, parse_review
+from agents.reviewer_agents.parser import (
+    FindingParseError,
+    parse_complete_review,
+    parse_review,
+)
 
 FINDING = {
     "id": "F001",
@@ -35,6 +39,7 @@ def test_parse_full_contract_reply() -> None:
     [
         # Bare findings array (old contract): rating derived from severities.
         ("[]", "approve"),
+        ("```json\n[]\n```", "approve"),
         (json.dumps([dict(FINDING, severity="low")]), "comment"),
         (json.dumps([dict(FINDING, severity="high")]), "request_changes"),
         # Object without overall_rating: derived the same way.
@@ -66,6 +71,8 @@ def test_parse_repairs_common_llm_quirks(raw) -> None:
     [
         ("[not json at all", "invalid JSON"),
         ("I found no issues, the code looks good.", "invalid JSON"),  # no payload at all
+        # Code in a sentence, not an empty findings list: must not pass as clean.
+        ("I checked `items[]` and get_user may crash.", "empty array inside other text"),
         (reply("excellent"), "overall_rating must be one of"),
         ('{"overall_rating": "approve"}', "missing required key: findings"),
         (reply(findings=[dict(FINDING, confidence=1.5)]), "failed validation"),
@@ -74,3 +81,27 @@ def test_parse_repairs_common_llm_quirks(raw) -> None:
 def test_parse_rejects_bad_replies(raw, error) -> None:
     with pytest.raises(FindingParseError, match=error):
         parse_review(raw)
+
+
+# --- parse_complete_review -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw", [reply(), f"```json\n{reply()}\n```", [{"type": "text", "text": reply()}]]
+)
+def test_parse_complete_review_accepts_a_whole_review(raw) -> None:
+    assert parse_complete_review(raw).findings[0].id == "F001"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "I checked `items[]` and get_user may crash.",
+        "[]",
+        "",
+        f"Here is my review: {reply()}",
+        reply()[:-5],
+    ],
+)
+def test_parse_complete_review_refuses_anything_else(raw) -> None:
+    assert parse_complete_review(raw) is None

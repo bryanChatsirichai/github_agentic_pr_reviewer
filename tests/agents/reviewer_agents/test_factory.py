@@ -4,7 +4,9 @@ The chat model is a scripted fake, so no provider key or network is needed.
 """
 
 import pytest
+from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.messages import AIMessage
+from langchain_core.tools import tool
 
 from agents.reviewer_agents.factory import (
     Reviewer,
@@ -15,7 +17,13 @@ from agents.reviewer_agents.factory import (
 from agents.reviewer_agents.parser import FindingParseError
 from models.finding import FindingStatus
 from models.review_result import ReviewResult
-from tests.helpers import make_context, make_finding, make_stored_finding
+from tests.helpers import (
+    ScriptedToolModel,
+    lookup_request,
+    make_context,
+    make_finding,
+    make_stored_finding,
+)
 
 
 class FakeChatModel:
@@ -40,6 +48,8 @@ class FakeChatModel:
     def invoke(self, messages):
         self.calls.append(messages)
         reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
         if isinstance(reply, ReviewResult):
             return {"raw": AIMessage(content=""), "parsed": reply, "parsing_error": None}
         return {"raw": AIMessage(content=reply), "parsed": None, "parsing_error": self.parsing_error}
@@ -295,3 +305,93 @@ def test_review_raises_after_second_failure() -> None:
     with pytest.raises(FindingParseError):
         reviewer.review(make_context())
     assert len(reviewer.llm.calls) == 2
+
+
+# --- Reviewer.review with tools --------------------------------------------
+
+
+@tool
+def search(text: str) -> str:
+    """Toy search."""
+    return f"found {text}"
+
+
+def make_reviewer_with_tools(lookup_replies: list, *structured_replies) -> Reviewer:
+    """``lookup_replies`` answer the calls with tools bound, ``structured_replies``
+    the structured ones. An exception in either is raised."""
+    llm = FakeChatModel(*structured_replies)
+    tool_model = ScriptedToolModel(*lookup_replies)
+    llm.bind_tools = lambda tools: tool_model
+    return Reviewer(name="logic-reviewer", system_prompt="prompt", llm=llm, tools=[search])
+
+
+def test_build_reviewer_binds_the_tools(monkeypatch) -> None:
+    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", FakeChatModel)
+    assert build_reviewer("logic-reviewer", [search]).tools == [search]
+
+
+def test_review_uses_a_complete_reply_without_a_structured_call() -> None:
+    expected = ReviewResult(overall_rating="comment", findings=[make_finding()])
+    reviewer = make_reviewer_with_tools(
+        [lookup_request("get_user("), AIMessage(expected.model_dump_json())]
+    )
+
+    assert reviewer.review(make_context()) == expected
+    assert reviewer.llm.calls == []
+
+
+def test_review_asks_for_the_structured_answer_after_a_prose_reply() -> None:
+    expected = ReviewResult(overall_rating="comment", findings=[make_finding()])
+    reviewer = make_reviewer_with_tools(
+        [lookup_request("get_user("), AIMessage("I checked `items[]`, get_user may crash.")],
+        expected,
+    )
+
+    assert reviewer.review(make_context()) is expected
+    [messages] = reviewer.llm.calls
+    assert messages[-1].content == "found get_user("
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ModelRateLimitError("slow down"),
+        # LangChain does not turn every provider error into a ModelError.
+        ConnectionError("no connection"),
+    ],
+)
+def test_review_falls_back_to_the_diff_when_a_lookup_call_fails(caplog, error) -> None:
+    expected = ReviewResult(overall_rating="approve")
+    reviewer = make_reviewer_with_tools([lookup_request("a"), error], expected)
+
+    assert reviewer.review(make_context()) is expected
+    [messages] = reviewer.llm.calls
+    assert [m.type for m in messages] == ["system", "human"]
+    assert "reviewing from the diff only" in caplog.text
+
+
+def test_review_falls_back_to_the_diff_when_the_structured_call_fails() -> None:
+    expected = ReviewResult(overall_rating="approve")
+    reviewer = make_reviewer_with_tools(
+        [lookup_request("a"), AIMessage("done")], ModelRateLimitError("too long"), expected
+    )
+
+    assert reviewer.review(make_context()) is expected
+    assert [m.type for m in reviewer.llm.calls[1]] == ["system", "human"]
+
+
+def test_review_falls_back_to_the_diff_when_the_answer_stays_unusable() -> None:
+    expected = ReviewResult(overall_rating="approve")
+    reviewer = make_reviewer_with_tools(
+        [lookup_request("a"), AIMessage("done")], "garbage", "still garbage", expected
+    )
+
+    assert reviewer.review(make_context()) is expected
+    assert [m.type for m in reviewer.llm.calls[2]] == ["system", "human"]
+
+
+def test_review_fails_when_the_provider_is_down_for_the_diff_too() -> None:
+    reviewer = make_reviewer_with_tools([ModelRateLimitError("down")], ModelRateLimitError("down"))
+
+    with pytest.raises(ModelRateLimitError):
+        reviewer.review(make_context())

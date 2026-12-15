@@ -59,16 +59,16 @@ def look_up_code(
         rounds += 1
         # Counted as they happen, so a provider error later on keeps them.
         _totals["rounds"] += 1
-        _totals["lookups"] += len(reply.tool_calls)
         conversation.append(reply)
         # Providers reject a conversation where a request has no result, so
         # those over the limit are answered too.
         for call in reply.tool_calls:
-            lookups += 1
-            if lookups > MAX_LOOKUPS:
-                result = ToolMessage("lookup limit reached", tool_call_id=call["id"])
-            else:
+            if lookups < MAX_LOOKUPS:
+                lookups += 1
+                _totals["lookups"] += 1
                 result = _run_tool(call, tools_by_name)
+            else:
+                result = ToolMessage("lookup limit reached", tool_call_id=call["id"])
             conversation.append(result)
     else:  # no break: a limit ended the loop, not the model
         flow.warning("[tool] limit reached, asking for the review now")
