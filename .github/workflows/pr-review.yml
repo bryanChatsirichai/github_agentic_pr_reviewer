@@ -33,20 +33,14 @@ jobs:
       # `secrets.GITHUB_TOKEN` is provisioned automatically by Actions.
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
-      # Step 4: LLM access — MODEL_PROVIDER (google | openai | claude) as a
-      # repo *variable* is the one value to flip when switching providers;
-      # the matching key secret is then picked automatically. Required —
-      # if the variable is missing, the run logs an error and exits 1
-      # (see docs/llm-providers.md).
-      MODEL_PROVIDER: ${{ vars.MODEL_PROVIDER }}
-      # Optional model overrides — repo *variables* (model names are not
-      # secret). Unset → empty → the provider's default model is used.
-      GOOGLE_MODEL: ${{ vars.GOOGLE_MODEL }}
-      OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
-      CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
-      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # Step 4: LLM access, one repo *secret* and two repo *variables*. All
+      # three are required: if one is missing, the run logs an error and
+      # exits 1 (see docs/llm-providers.md).
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      # openai | anthropic | google_genai, or the https:// address of an
+      # OpenAI-compatible API.
+      LLM_PROVIDER_OR_URL: ${{ vars.LLM_PROVIDER_OR_URL }}
       # Optional repo *variable*: DEBUG enables pr-reviewer.* debug logs.
       # Unset → empty → INFO.
       LOG_LEVEL: ${{ vars.LOG_LEVEL }}
