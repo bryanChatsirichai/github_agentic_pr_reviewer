@@ -48,7 +48,9 @@ def stub_review(monkeypatch):
     """Stub everything run_review touches; returns the dict of posted comments."""
     posted = {}
     monkeypatch.setattr(main_module, "verify_connection", lambda: "owner/repo")
-    monkeypatch.setattr(main_module, "resolve_model", lambda: ("google", "test-model"))
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setenv("LLM_PROVIDER_OR_URL", "openai")
     monkeypatch.setattr(nodes_module, "load_memory", lambda pr: ReviewState())
     monkeypatch.setattr(nodes_module, "build_context", lambda pr, state: make_context())
     monkeypatch.setattr(nodes_module, "get_file_content", lambda path, ref: "line\n" * 20)
@@ -610,7 +612,7 @@ def test_main_manual_dispatch_does_not_review(monkeypatch, stub_review) -> None:
 def test_main_manual_dispatch_exits_1_on_config_error(monkeypatch, stub_review) -> None:
     # The --pr 0 smoke test takes the same logged failure path as a review.
     def raise_config_error():
-        raise RuntimeError("MODEL_PROVIDER is not set")
+        raise RuntimeError("LLM_MODEL not set")
 
     monkeypatch.setattr(main_module.llm, "get_llm", raise_config_error)
 
@@ -620,12 +622,25 @@ def test_main_manual_dispatch_exits_1_on_config_error(monkeypatch, stub_review) 
 def test_main_exits_1_on_config_error(monkeypatch, stub_review) -> None:
     # Missing LLM config → exit 1 (fails the Action) before any GitHub write.
     def raise_config_error():
-        raise RuntimeError("MODEL_PROVIDER is not set")
+        raise RuntimeError("LLM_MODEL not set")
 
     monkeypatch.setattr(main_module, "resolve_model", raise_config_error)
     monkeypatch.setattr(github_client, "post_review_comment", must_not_post)
 
     assert main(["--pr", "42", "--event", "opened"]) == 1
+
+
+def test_main_exits_1_on_an_unusable_provider_even_with_nothing_to_review(
+    monkeypatch, stub_review
+) -> None:
+    # A noop run never uses the model, so without a check at startup a wrong
+    # provider would end as a successful run.
+    monkeypatch.setenv("LLM_PROVIDER_OR_URL", "google")
+    monkeypatch.setattr(
+        nodes_module, "build_context", lambda pr, state: make_context(diff_mode="noop", diff="")
+    )
+
+    assert main(["--pr", "42", "--event", "reopened"]) == 1
 
 
 def test_main_exits_1_on_github_api_error(monkeypatch, stub_review) -> None:

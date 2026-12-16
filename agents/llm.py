@@ -10,31 +10,11 @@ from langchain_core.messages import AIMessage
 
 logger = logging.getLogger("pr-reviewer.llm")
 
-#: Per-provider env wiring. MODEL_PROVIDER picks the entry; prefix is the
-#: langchain provider id for init_chat_model's "provider:model" string.
-#: Defaults per docs/llm-providers.md.
-PROVIDERS: dict[str, dict[str, str]] = {
-    "google": {
-        "prefix": "google_genai",
-        "key_env": "GOOGLE_API_KEY",
-        "model_env": "GOOGLE_MODEL",
-        "default_model": "gemini-3.5-flash-lite",  # free tier, PoC dev speed
-    },
-    "openai": {
-        "prefix": "openai",
-        "key_env": "OPENAI_API_KEY",
-        "model_env": "OPENAI_MODEL",
-        "default_model": "gpt-5.6-luna",  # cheapest paid, docs/llm-providers.md
-    },
-    "claude": {
-        "prefix": "anthropic",
-        "key_env": "ANTHROPIC_API_KEY",
-        "model_env": "CLAUDE_MODEL",
-        "default_model": "claude-haiku-4-5",  # safest tool-calling
-    },
-}
+#: All required, with no defaults: without them the reviewer does not run.
+#: Same names in .env and in the GitHub workflows. See docs/llm-providers.md.
+_SETTINGS = ("LLM_API_KEY", "LLM_MODEL", "LLM_PROVIDER_OR_URL")
 
-__all__ = ["PROVIDERS", "get_llm", "llm_call_count", "log_usage", "resolve_model"]
+__all__ = ["get_llm", "llm_call_count", "log_usage", "resolve_model"]
 
 
 class _CallCounter(BaseCallbackHandler):
@@ -82,46 +62,58 @@ def log_usage(reply: AIMessage) -> int:
 
 
 def resolve_model() -> tuple[str, str]:
-    """Validate ``MODEL_PROVIDER`` and return ``(provider, model)``.
+    """Check the LLM settings and return ``(provider_or_url, model)``.
 
-    ``MODEL_PROVIDER`` (required, case-insensitive) picks the provider:
-    ``google`` | ``openai`` | ``claude``. ``<PROVIDER>_MODEL`` overrides
-    the provider's default. Raises RuntimeError on missing/unknown
-    provider so config errors surface at startup, not mid-review.
+    Raises RuntimeError when one is missing or the address is not https, so
+    the run stops at startup. Whether the provider itself can be used is only
+    known once ``get_llm`` builds the client.
     """
-    provider = os.environ.get("MODEL_PROVIDER", "").strip()
-    if not provider:
+    settings = _read_settings()
+    missing = [name for name, value in settings.items() if not value]
+    if missing:
         raise RuntimeError(
-            "MODEL_PROVIDER is not set — set it in .env (local) or as the "
-            "repo variable / model_provider input (CI). Valid values: "
-            + ", ".join(sorted(PROVIDERS))
+            f"{', '.join(missing)} not set — add to .env (local) or to the "
+            f"repo's Actions settings (CI): LLM_API_KEY as a secret, the "
+            f"others as variables. See docs/llm-providers.md"
         )
-    provider = provider.lower()
-    if provider not in PROVIDERS:
+    provider_or_url = settings["LLM_PROVIDER_OR_URL"]
+    if "://" in provider_or_url and not _is_https(provider_or_url):
         raise RuntimeError(
-            f"MODEL_PROVIDER={provider!r} is not a known provider — "
-            f"expected one of: {', '.join(sorted(PROVIDERS))}"
+            f"LLM_PROVIDER_OR_URL={provider_or_url!r} would send the API key "
+            f"unencrypted — use an https:// address"
         )
-    spec = PROVIDERS[provider]
-    model = os.environ.get(spec["model_env"]) or spec["default_model"]
-    return provider, model
+    return provider_or_url, settings["LLM_MODEL"]
 
 
 def get_llm() -> BaseChatModel:
-    """Build the reviewer's chat model from env config.
+    """Build the chat model from the LLM settings.
 
-    See ``resolve_model`` for provider/model selection. The matching
-    ``<PROVIDER>_API_KEY`` env var is required; raises RuntimeError when
-    missing.
+    A provider name goes to LangChain, which needs that provider's package
+    installed. An address gets the OpenAI client, pointed at that address.
+    Raises RuntimeError when a setting is missing or the provider can't be used.
     """
-    provider, model = resolve_model()
-    spec = PROVIDERS[provider]
-    api_key = os.environ.get(spec["key_env"])
-    if not api_key:
-        raise RuntimeError(
-            f"{spec['key_env']} is not set — add it to .env or the CI "
-            f"secret (selected via MODEL_PROVIDER={provider})"
+    provider_or_url, model = resolve_model()
+    if _is_https(provider_or_url):
+        target = {"model_provider": "openai", "base_url": provider_or_url}
+    else:
+        target = {"model_provider": provider_or_url}
+    try:
+        return init_chat_model(
+            model, api_key=_read_settings()["LLM_API_KEY"], callbacks=[_counter], **target
         )
-    return init_chat_model(
-        f"{spec['prefix']}:{model}", api_key=api_key, callbacks=[_counter]
-    )
+    except (ValueError, ImportError):
+        # `from None`: LangChain's message can contain the end of the API key.
+        raise RuntimeError(
+            f"LLM_PROVIDER_OR_URL={provider_or_url!r} can't be used — use openai, "
+            f"anthropic or google_genai, or the https:// address of an "
+            f"OpenAI-compatible API"
+        ) from None
+
+
+def _read_settings() -> dict[str, str]:
+    """The LLM settings from the environment; a missing one is ``""``."""
+    return {name: os.environ.get(name, "").strip() for name in _SETTINGS}
+
+
+def _is_https(provider_or_url: str) -> bool:
+    return provider_or_url.lower().startswith("https://")

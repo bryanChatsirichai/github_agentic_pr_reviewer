@@ -77,10 +77,13 @@ def run_review(pr_number: int) -> ReviewResult | None:
     Raises whatever the config, GitHub and LLM layers raise; ``main`` turns
     those into exit 1.
     """
-    # Config errors (missing provider/key) raise here, before any GitHub
-    # write: fail fast rather than half way through a review.
+    # Config errors (a missing setting, an unusable provider) raise here, before
+    # any GitHub write: fail fast rather than half way through a review.
     provider, model = resolve_model()
     flow.info("[config] provider=%s model=%s", provider, model)
+    # Built only to check the provider: a run with nothing new to review never
+    # uses the model, and would otherwise succeed with a wrong setting.
+    llm.get_llm()
     # Invoke the review graph with a state containing the PR number.
     output = build_review_graph().invoke(ReviewGraphState(pr_number=pr_number))
     # A noop run ends before the reviewer, so review_result is never set.

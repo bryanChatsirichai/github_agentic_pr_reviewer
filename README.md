@@ -18,10 +18,12 @@ Not the owner of this repo? Use a fork and point the template's `uses:` line at 
 | Name | Type | Required | Values | When unset |
 |---|---|---|---|---|
 | `PR_REVIEW_ENABLED` | Variable | yes | `on` (any case) | Off: job skipped, no LLM call |
-| `MODEL_PROVIDER` | Variable | yes | `google` \| `openai` \| `claude` | Run fails (exit 1) |
-| `GOOGLE_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Secret | the one matching `MODEL_PROVIDER` | API key | |
-| `GOOGLE_MODEL` / `OPENAI_MODEL` / `CLAUDE_MODEL` | Variable | no | Model name | Provider default |
+| `LLM_API_KEY` | Secret | yes | API key of your provider | Run fails (exit 1), nothing is posted |
+| `LLM_MODEL` | Variable | yes | Model name, e.g. `gpt-6-luna` | Same |
+| `LLM_PROVIDER_OR_URL` | Variable | yes | `openai` \| `anthropic` \| `google_genai`, or the `https://` address of an OpenAI-compatible API | Same |
 | `LOG_LEVEL` | Variable | no | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` | `INFO` |
+
+There is no default model: see [LLM providers](docs/llm-providers.md) for help choosing one. If your repo still uses `MODEL_PROVIDER` and the per-provider keys, see [moving from the old settings](docs/multi-repo-integration.md#moving-from-the-old-settings).
 
 Reviews are **off by default**. Any value other than `on` disables them, including unset, `off`, `true` and `1`. A *secret* named `PR_REVIEW_ENABLED` also leaves them off, because GitHub doesn't allow secrets in `if:` conditions. To pause reviews, set the variable to `off`.
 

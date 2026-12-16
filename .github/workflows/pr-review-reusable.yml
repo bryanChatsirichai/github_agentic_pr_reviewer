@@ -20,29 +20,17 @@ name: pr-review (reusable)
 
 on:
   workflow_call:
-    # Which provider the reviewer uses: google | openai | claude (see
-    # agents/llm.py). Required at runtime — if empty, the reviewer logs an
-    # error and exits 1.
+    # Every review needs the two llm_* inputs and LLM_API_KEY. They are not
+    # `required: true`, so that a missing one reaches the reviewer
+    # (agents/llm.py), which names it in the log and exits 1.
     inputs:
-      model_provider:
-        description: "google | openai | claude — selects the API key + model"
+      llm_provider_or_url:
+        description: "openai | anthropic | google_genai, or the https:// address of an OpenAI-compatible API"
         required: false
         type: string
         default: ""
-      # Optional model overrides (not secret — callers pass them from their
-      # repo variables). Empty → the provider's default model is used.
-      google_model:
-        description: "Gemini model name — used when model_provider=google"
-        required: false
-        type: string
-        default: ""
-      openai_model:
-        description: "OpenAI model name — used when model_provider=openai"
-        required: false
-        type: string
-        default: ""
-      claude_model:
-        description: "Claude model name — used when model_provider=claude"
+      llm_model:
+        description: "Model name, as the provider spells it"
         required: false
         type: string
         default: ""
@@ -52,17 +40,10 @@ on:
         type: string
         default: ""
     # Secrets the caller passes in. A called workflow cannot reach the
-    # caller repo's secrets unless they are explicitly passed. Only the one
-    # matching model_provider needs a value; pass the rest empty.
+    # caller repo's secrets unless they are explicitly passed.
     secrets:
-      GOOGLE_API_KEY:
-        description: Google (Gemini) API key — used when model_provider=google
-        required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key — used when model_provider=openai
-        required: false
-      ANTHROPIC_API_KEY:
-        description: Anthropic (Claude) API key — used when model_provider=claude
+      LLM_API_KEY:
+        description: API key of the provider in llm_provider_or_url
         required: false
 
 jobs:
@@ -104,13 +85,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          # Provider selection + per-provider keys, passed by the caller from
-          # ITS repo variable/secrets; empty until created.
-          MODEL_PROVIDER: ${{ inputs.model_provider }}
-          GOOGLE_MODEL: ${{ inputs.google_model }}
-          OPENAI_MODEL: ${{ inputs.openai_model }}
-          CLAUDE_MODEL: ${{ inputs.claude_model }}
+          # Passed by the caller from ITS repo variables and secret; empty
+          # until created.
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ inputs.llm_model }}
+          LLM_PROVIDER_OR_URL: ${{ inputs.llm_provider_or_url }}
           LOG_LEVEL: ${{ inputs.log_level }}
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

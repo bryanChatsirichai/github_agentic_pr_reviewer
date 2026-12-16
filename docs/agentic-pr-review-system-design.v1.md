@@ -118,7 +118,7 @@ flowchart LR
 | Concurrency | One run per PR; a newer push cancels the in-flight run |
 | Token | `GITHUB_TOKEN` with `contents: read`, `pull-requests: write` |
 | Runner | `ubuntu-latest`, `astral-sh/setup-uv` (Python 3.12), `uv sync`, then the entry point |
-| LLM config | `MODEL_PROVIDER` (`google` / `openai` / `claude`), the matching `*_API_KEY` secret, optional `*_MODEL` override ([`llm-providers.md`](llm-providers.md)) |
+| LLM config | `LLM_API_KEY` secret, `LLM_MODEL` and `LLM_PROVIDER_OR_URL` variables. All required, no default model ([`llm-providers.md`](llm-providers.md#settings)) |
 | Logging | `LOG_LEVEL` repo variable (default INFO); the `pr-reviewer.flow` trace stays at INFO (section 9.4) |
 
 `opened` starts the first review. `synchronize` runs on each push. `reopened` takes the same stateful path as `synchronize`: comments survive while a PR is closed, but the head may have moved. Comments alone do not start a run.
@@ -141,12 +141,12 @@ flowchart LR
         RW["pr-review-reusable.yml<br/>workflow_call"]
         CODE["orchestrator + agents<br/>checked out at main"]
     end
-    CW -->|"① uses: owner/…@main · with: model_provider<br/>secrets: provider keys only"| RW
+    CW -->|"① uses: owner/…@main · with: llm_model, llm_provider_or_url<br/>secrets: LLM_API_KEY only"| RW
     RW -->|"② checkout pinned to the reviewer repo"| CODE
     CODE -->|"③ caller's github.token<br/>posts the review comment"| CPR
 ```
 
-The owner's repos call this repo; anyone else forks it and points both the caller's `uses:` and the reusable checkout at the fork. In a called workflow, `github.token`, `github.repository` and `github.event` belong to the **caller**, so the reviewer posts on the caller's PR with the caller's permissions. The checkout is pinned to the reviewer repo (the default would fetch the caller's). Callers forward only the provider keys, never `secrets: inherit`. The self-review workflow stays a separate file, because `github.event.pull_request.*` would resolve to the wrong PR in a shared file. Details: [`multi-repo-integration.md`](multi-repo-integration.md).
+The owner's repos call this repo; anyone else forks it and points both the caller's `uses:` and the reusable checkout at the fork. In a called workflow, `github.token`, `github.repository` and `github.event` belong to the **caller**, so the reviewer posts on the caller's PR with the caller's permissions. The checkout is pinned to the reviewer repo (the default would fetch the caller's). Callers forward only `LLM_API_KEY`, never `secrets: inherit`. The self-review workflow stays a separate file, because `github.event.pull_request.*` would resolve to the wrong PR in a shared file. Details: [`multi-repo-integration.md`](multi-repo-integration.md).
 
 **Technology**
 
@@ -244,7 +244,7 @@ Every module uses the Pydantic contracts in `models/` (section 6.1); that depend
 | `clients/github.py` | Every GitHub API read and write: PR metadata, files (with blob SHA), diff rendering, `compare_commits`, `get_merge_base_sha`, `get_file_content`, `file_exists`, bot comments, all comments (with `author_association`), `post_review_comment`, and for threads `get_review_threads` (GraphQL, all pages), `post_inline_comments`, `reply_to_review_comment`, `set_thread_resolved`. `repo`/`client` are injectable for offline tests |
 | `clients/download_reviewed_repo.py` | `download_reviewed_repo`: the reviewed repo at the head commit, in a temporary folder that is deleted after the review |
 | `tools/repo_tools.py` | `build_repo_tools`: the read-only lookup tools over that download (section 11.4) |
-| `agents/llm.py` | Provider-agnostic chat model from `MODEL_PROVIDER`; counts LLM calls and logs token usage |
+| `agents/llm.py` | Provider-agnostic chat model from the three `LLM_*` settings; counts LLM calls and logs token usage |
 | `agents/tool_loop.py` | `look_up_code`: runs the model's lookups until it answers or reaches a limit |
 | `agents/structured.py` | `ask_structured`: one question, one small JSON object, retried once; None on failure |
 | `agents/reviewer_agents/` | `build_reviewer` binds a prompt file and the tools to the model; `Reviewer.review` runs the lookups, then adds text repair (`parser.py`), one retry and the fallback to the diff alone |
@@ -803,7 +803,7 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 
 | Threat | Mitigation |
 |---|---|
-| Over-privileged token | `contents: read` + `pull-requests: write` only; a called workflow cannot exceed the caller's grant; callers forward only provider keys. `contents: write` is deliberately not granted, although resolving review threads appears to need it (section 11.2) |
+| Over-privileged token | `contents: read` + `pull-requests: write` only; a called workflow cannot exceed the caller's grant; callers forward only `LLM_API_KEY`. `contents: write` is deliberately not granted, although resolving review threads appears to need it (section 11.2) |
 | Forged thread links (anyone can type the finding marker) | A thread belongs to a finding only if the bot wrote its first comment; only the bot's own replies count as status announcements |
 | Forged state (anyone can paste a block) | Only comments by the bot login are read; schema validation with `extra="forbid"`; invalid block → older one |
 | State block breaking out of its HTML comment | `<` / `>` escaped after serialisation |
@@ -1067,7 +1067,7 @@ github_agentic_pr_reviewer/
 │   │   └── pr-review-reusable.yml     # workflow_call for other repos
 │   └── rulesets/                      # main-branch protection ruleset
 ├── agents/
-│   ├── llm.py                         # MODEL_PROVIDER → chat model
+│   ├── llm.py                         # LLM_* settings → chat model
 │   ├── structured.py                  # ask_structured: one structured question, retried once
 │   ├── tool_loop.py                   # look_up_code: lookups before the answer, with limits
 │   └── reviewer_agents/
