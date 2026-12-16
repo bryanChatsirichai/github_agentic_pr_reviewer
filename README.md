@@ -1,4 +1,4 @@
-# Agentic PR Reviewer
+# Agentic PR Reviewer.
 
 An LLM reviewer for GitHub pull requests. It remembers its earlier findings, reviews only new changes, can look up code outside the diff, and runs as a LangGraph graph.
 
