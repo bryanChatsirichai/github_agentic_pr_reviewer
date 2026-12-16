@@ -55,7 +55,7 @@ flowchart TB
     subgraph reviewer ["Reviewer repo, read from GitHub main"]
         direction TB
         R3["③ pr-review-reusable.yml<br/>• accepts only names listed under inputs:<br/>• turns them into env vars<br/>• checks out the reviewer code from main"]
-        R4["④ Runs the reviewer"]
+        R4["④ Runs the reviewer<br/>• downloads the target repo at the PR's commit,<br/>  so the AI can look up code outside the diff"]
     end
     T1 --> T2
     T2 -- "uses: …/pr-review-reusable.yml@main" --> R3
@@ -64,7 +64,8 @@ flowchart TB
 ```
 
 The reviewer repo's own variables and secrets are **not** used in this flow.
-Everything comes from the target repo.
+Everything comes from the target repo. The download in ④ uses the `contents: read`
+permission the caller already grants, so there is nothing extra to set up.
 
 ### Side by side
 
@@ -292,7 +293,7 @@ commits, that also discards this edit. Redo it after syncing.
    **pr-review** run.
 2. Open the **Run PR reviewer** step. A successful run ends with a line like:
    ```text
-   [done] exit 0 — review posted, 3 LLM call(s)
+   [done] exit 0 — review posted, 4 LLM call(s), 3 round(s), 12 lookup(s)
    ```
    `skipped, nothing new` instead of `review posted` is also a success. It
    means the code hasn't changed since the last review.
@@ -312,6 +313,7 @@ commits, that also discards this edit. Redo it after syncing.
 | Log says `GOOGLE_API_KEY is not set` (or the OpenAI / Anthropic name) | The key for the provider in `MODEL_PROVIDER` is missing, has a different name, or was added to the reviewer repo instead | Add it to the **target repo** with the exact name from the provider table. The key must match `MODEL_PROVIDER` |
 | Log says the model was not found | The model variable (e.g. `OPENAI_MODEL`) names a model your provider account can't use | Fix or delete the variable. Deleting it uses the default model |
 | VS Code warns `Context access might be invalid` | The editor can't find that secret on GitHub, usually a provider you don't use | Harmless. Missing secrets are passed as empty strings |
+| Log says `[download] failed, reviewing without lookups` | The target repo could not be downloaded, e.g. the caller's `contents: read` was removed. The review still runs, from the diff alone | Read the reason after the `—`. Check the `permissions:` block |
 | Log ends with `[failed] exit 1, nothing posted` | An error during the review. The text after `—` names it | Read that message. For a provider error, check the key and your account's quota |
 | Posting fails with `403` / `Resource not accessible by integration` | The `permissions:` block was removed or changed in the caller workflow | Restore `contents: read` and `pull-requests: write` |
 
@@ -340,6 +342,8 @@ PRs from outsiders.
 |---|---|
 | Permissions | The caller job must grant `contents: read` and `pull-requests: write`. A reusable workflow can't give itself more than the caller grants. |
 | Secrets | The caller passes only the API key secrets. Don't use `secrets: inherit`, which would pass every secret in the target repo. |
+| What the AI provider receives | The PR's diff and any target repo file the reviewer looks up. A secret committed to the repo can be among them, so keep secrets out of the code. |
+| Cost | One review makes several LLM calls: the last log line shows how many. See [`llm-providers.md`](llm-providers.md#cost-reference). |
 | Upgrade timing | Target repos always run the reviewer repo's `main`. To control upgrades, replace `@main` in `uses:` *and* `ref: main` in the reusable checkout with the same tag or commit SHA. |
 | Manual run | The **Run workflow** button only appears once the file is on the target repo's default branch. A manual run has no PR, so it only runs a smoke test that checks the GitHub token and the API key. |
 | On/off | Set the target repo's `PR_REVIEW_ENABLED` variable to `on`. Unset or anything else means off (job skipped). Repos that copied the template before this switch existed keep running until they copy the new template. |

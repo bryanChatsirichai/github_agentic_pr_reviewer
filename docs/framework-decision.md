@@ -3,7 +3,7 @@
 > **Status:** Decided (2026-10-22)
 > **Decision:** Use **LangGraph 1.x** (pin `langgraph>=1.2,<2`) with a hand-built `StateGraph` and a Pydantic `state_schema`.
 > **Scope:** Replaces the "LangGraph (candidate)" entry in the system design and resolves the "Agent runtime" open question.
-> **Implemented:** Step 10 (2026-12-09) in `graph/`: `graph_state.py` (state), `nodes.py` (9 nodes), `review_graph.py` (wiring). Names differ from the sketch below: the state is `ReviewGraphState`, and the steps are the nodes listed in the design doc, section 11.3. No `Send`, loop or checkpointer yet; those come with Steps 12–14. Design: [`superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md`](superpowers/specs/2026-12-09-step-10-langgraph-skeleton-design.md).
+> **Implemented:** Step 10 (2026-12-09) in `graph/`: `graph_state.py` (state), `nodes.py` (9 nodes), `review_graph.py` (wiring). Names differ from the sketch below: the state is `ReviewGraphState`, and the steps are the nodes listed in the design doc, section 11.3. No `Send`, loop or checkpointer yet; those come with Steps 12–14. Step 11's lookups run inside one node, in a small loop of our own (`agents/tool_loop.py`), not `create_agent`: the model chooses what to look up, the graph still decides what happens next.
 
 ---
 

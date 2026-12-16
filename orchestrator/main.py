@@ -20,6 +20,7 @@ from requests.exceptions import RequestException
 from agents import llm
 from agents.llm import resolve_model
 from agents.reviewer_agents.parser import FindingParseError
+from agents.tool_loop import lookup_totals
 from clients.github import verify_connection
 from graph.graph_state import ReviewGraphState
 from graph.review_graph import build_review_graph
@@ -86,6 +87,12 @@ def run_review(pr_number: int) -> ReviewResult | None:
     return output.get("review_result")
 
 
+def _run_totals() -> str:
+    """What the run used, for its last log line."""
+    rounds, lookups = lookup_totals()
+    return f"{llm.llm_call_count()} LLM call(s), {rounds} round(s), {lookups} lookup(s)"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     flow.info("[start] PR #%s event=%s", args.pr, args.event)
@@ -118,17 +125,17 @@ def main(argv: list[str] | None = None) -> int:
         # Fail loudly: an empty or missing comment must never look like a
         # clean review. The message names the cause; the traceback is DEBUG only.
         flow.error(
-            "[failed] exit 1, nothing posted, %d LLM call(s) — %s: %s",
-            llm.llm_call_count(),
+            "[failed] exit 1, nothing posted, %s — %s: %s",
+            _run_totals(),
             type(exc).__name__,
             exc,
             exc_info=logger.isEnabledFor(logging.DEBUG),
         )
         return 1
     flow.info(
-        "[done] exit 0 — %s, %d LLM call(s)",
+        "[done] exit 0 — %s, %s",
         "skipped, nothing new" if result is None else "review posted",
-        llm.llm_call_count(),
+        _run_totals(),
     )
     return 0
 

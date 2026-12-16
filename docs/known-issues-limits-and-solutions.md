@@ -45,7 +45,7 @@ This is a known problem for AI reviewers that post inline comments, not somethin
 | 1 | **Number the diff lines** | Prefix each diff line with its new-file line number, e.g. `  6 + start = page * page_size`, so the model copies the number instead of counting. The most common fix in other tools ([SSD Nodes](https://www.ssdnodes.com/learn/self-host-pr-review-agent), [pr-review-core](https://docs.rs/pr-review-core/0.14.0/pr_review_core/diff/)). | Small: one function that rewrites the diff, plus a prompt line | Slightly longer prompt; the model can still copy a nearby number, but rarely |
 | 2 | **Have the model quote the code** | Add a field where the model quotes the exact line it means; the bot searches the file for it and uses the line where it is found. | Medium: new finding field and search logic | Fails if the line appears twice or the quote is altered; fall back to the reported number |
 | 3 | **Check the line before posting** | If the line is outside the diff, blank, or only a comment or docstring, move it to the nearest changed code line or show the finding only in the summary ([Qodex](https://qodex.ai/docs/pr-review-inline-findings.md)). | Small to medium | Treats the symptom, not the cause |
-| 4 | **Give the reviewer tools** | Let the model look up numbered file lines itself. Planned as Step 11 in the design doc. | Large | Waits on that step |
+| 4 | **Give the reviewer tools** | The model can read numbered file lines itself. Built in Step 11 for looking up other code; line numbers still come from fix 1. | Large | Costs extra LLM calls |
 
 ### Recommendation
 
@@ -75,7 +75,7 @@ The reviewer keeps its memory of a PR (findings, their IDs and statuses) in a hi
 - **Visible review:** the summary people read. It gets what the memory leaves, about 25,500 chars.
 - **Hidden memory:** `<!-- ai-review-state:v1 {...} -->`, capped by `MAX_STATE_BLOCK_CHARS` in `orchestrator/memory.py`.
 
-Each new comment holds the **full** memory so far, not just the changes. The next run reads only the newest bot comment:
+Each new comment holds the **full** memory so far, not just the changes. The next run reads the newest bot comment that holds a valid memory:
 
 ```
 Commit 1 → Comment #1   memory: F001, F002, F003

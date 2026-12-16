@@ -4,12 +4,15 @@ init_chat_model is stubbed, so these cover only env → (model string, key)
 resolution — no network, no real provider clients.
 """
 
+import logging
 from unittest import mock
 
 import pytest
+from langchain.chat_models import init_chat_model
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage
 
-from agents.llm import get_llm, llm_call_count
+from agents.llm import PROVIDERS, get_llm, llm_call_count, log_usage
 
 
 @pytest.fixture
@@ -80,3 +83,27 @@ def test_counts_each_call_of_built_models(init_spy, monkeypatch):
     model.invoke("second")
 
     assert llm_call_count() - before == 2
+
+
+def test_log_usage_reports_cached_tokens_and_returns_the_input(caplog) -> None:
+    caplog.set_level(logging.INFO)
+    usage = {
+        "input_tokens": 900, "output_tokens": 40, "total_tokens": 940,
+        "input_token_details": {"cache_read": 700},
+    }
+
+    assert log_usage(AIMessage("", usage_metadata=usage)) == 900
+    assert "input=900 (cached=700) output=40" in caplog.text
+
+
+def test_log_usage_accepts_a_reply_without_counts() -> None:
+    assert log_usage(AIMessage("")) == 0
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_default_models_are_known_to_their_langchain_package(provider) -> None:
+    # A misspelled name still builds a client and only fails on the first
+    # real call, but it has no entry in the package's model list.
+    spec = PROVIDERS[provider]
+    model = init_chat_model(f"{spec['prefix']}:{spec['default_model']}", api_key="test-key")
+    assert model.profile

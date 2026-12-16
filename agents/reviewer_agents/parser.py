@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from models.finding import Finding
 from models.review_result import RATINGS, ReviewResult, derived_rating
 
-__all__ = ["FindingParseError", "parse_review"]
+__all__ = ["FindingParseError", "parse_complete_review", "parse_review"]
 
 
 class FindingParseError(Exception):
@@ -34,13 +34,17 @@ def parse_review(raw: str | list) -> ReviewResult:
     finding severities (see ``models.review_result.derived_rating``). Anything
     else raises ``FindingParseError`` with the reason.
     """
-    text = _extract_json_payload(_strip_code_fences(_content_to_text(raw)))
+    reply = _strip_code_fences(_content_to_text(raw)).strip()
+    text = _extract_json_payload(reply)
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise FindingParseError(f"invalid JSON: {exc.msg} at pos {exc.pos}") from exc
 
     if isinstance(data, list):
+        # Prose mentioning code such as `items[]` must not pass as a clean review.
+        if not data and text != reply:
+            raise FindingParseError("empty array inside other text is not a review")
         # Bare array: old contract without the overall rating.
         return ReviewResult(overall_rating=derived_rating(_validate(data)), findings=_validate(data))
     if not isinstance(data, dict):
@@ -59,6 +63,18 @@ def parse_review(raw: str | list) -> ReviewResult:
     if rating is None:
         rating = derived_rating(findings)
     return ReviewResult(overall_rating=rating, findings=findings)
+
+
+def parse_complete_review(raw: str | list) -> ReviewResult | None:
+    """Return the reply as a review only if all of it is one, else None.
+
+    For replies that may still be prose: ``parse_review`` picks JSON out of
+    any text, so it could take an example in a sentence for the answer.
+    """
+    try:
+        return ReviewResult.model_validate_json(_strip_code_fences(_content_to_text(raw)))
+    except ValidationError:
+        return None
 
 
 def _validate(data: object) -> list[Finding]:
