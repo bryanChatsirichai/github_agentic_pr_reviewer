@@ -43,10 +43,10 @@ LLM_PROVIDER_OR_URL=https://openrouter.ai/api/v1
 
 ### 3. Test it
 
-Do this locally whenever you change the provider or the model.
+Do this locally whenever you change the provider or the model. Both checks connect to GitHub first, so `.env` also needs `GITHUB_TOKEN` (e.g. from `gh auth token`) and `GITHUB_REPOSITORY` (`owner/repo`).
 
 ```bash
-# Quick check: one small LLM call, posts nothing
+# Quick check: connects to GitHub, then makes one small LLM call. Posts nothing
 uv run python -m orchestrator.main
 
 # Full check: reviews PR 123 and posts the result on it, so use a test PR
