@@ -1,8 +1,7 @@
-# Step 1 — GitHub Actions trigger.
-# PR events (opened / new commit / reopened) run the review; manual dispatch
-# is the no-commit test button. Secrets and env wiring are commented out
-# until later steps need them.
-name: pr-review
+# This repo reviews its own PRs, with the reviewer code from the PR itself.
+# Other repos don't use this file: they copy templates/pr-review.yml, which
+# calls pr-review-reusable.yml.
+name: self-review
 
 on:
   # Real review: PR created / new commit pushed to the PR branch / reopened.

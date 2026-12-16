@@ -127,14 +127,14 @@ flowchart LR
 
 | Option | Where the workflow lives | Status |
 |---|---|---|
-| Per-repository workflow | copied into each repo | ✅ used for this repo's self-review (`pr-review.yml`) |
-| Reusable workflow (`workflow_call`) | this repo; callers keep a thin wrapper (`templates/pr-review-caller.yml`) | ✅ |
+| Per-repository workflow | copied into each repo | ✅ used for this repo's self-review (`self-review.yml`) |
+| Reusable workflow (`workflow_call`) | this repo; callers keep a thin wrapper (`templates/pr-review.yml`) | ✅ |
 | GitHub App / webhook service | a central service | 📋 future |
 
 ```mermaid
 flowchart LR
     subgraph caller ["Target repo"]
-        CW["pr-review.yml<br/>from templates/pr-review-caller.yml"]
+        CW["pr-review.yml<br/>from templates/pr-review.yml"]
         CPR[(Caller PR)]
     end
     subgraph this ["Reviewer repo (public): this repo for the owner, or a user's fork"]
@@ -146,7 +146,7 @@ flowchart LR
     CODE -->|"③ caller's github.token<br/>posts the review comment"| CPR
 ```
 
-The owner's repos call this repo; anyone else forks it and points both the caller's `uses:` and the reusable checkout at the fork. In a called workflow, `github.token`, `github.repository` and `github.event` belong to the **caller**, so the reviewer posts on the caller's PR with the caller's permissions. The checkout is pinned to the reviewer repo (the default would fetch the caller's). Callers forward only `LLM_API_KEY`, never `secrets: inherit`. The self-review workflow stays a separate file, because `github.event.pull_request.*` would resolve to the wrong PR in a shared file. Details: [`multi-repo-integration.md`](multi-repo-integration.md).
+The owner's repos call this repo; anyone else forks it and points both the caller's `uses:` and the reusable checkout at the fork. In a called workflow, `github.token`, `github.repository` and `github.event` belong to the **caller**, so the reviewer posts on the caller's PR with the caller's permissions. The checkout is pinned to the reviewer repo (the default would fetch the caller's). Callers forward only `LLM_API_KEY`, never `secrets: inherit`. The self-review workflow stays a separate file, because it runs the reviewer code from the PR, so a change to the reviewer is tested on itself. The reusable workflow always runs `main`. Details: [`multi-repo-integration.md`](multi-repo-integration.md).
 
 **Technology**
 
@@ -168,7 +168,7 @@ Layered view, top to bottom: entry → orchestration → agents → external sys
 
 ```mermaid
 flowchart TB
-    WF["GitHub Actions workflows<br/>pr-review.yml · pr-review-reusable.yml"]
+    WF["GitHub Actions workflows<br/>self-review.yml · pr-review-reusable.yml"]
     ENTRY["orchestrator/main.py · run_review<br/>CLI · config check · exit codes"]
 
     subgraph ORCH ["Orchestration — graph/ + orchestrator/"]
@@ -1065,7 +1065,7 @@ There are no GitHub tools, and GitHub writes stay orchestrator-only permanently.
 github_agentic_pr_reviewer/
 ├── .github/
 │   ├── workflows/
-│   │   ├── pr-review.yml              # self-review of this repo's PRs
+│   │   ├── self-review.yml            # self-review of this repo's PRs
 │   │   └── pr-review-reusable.yml     # workflow_call for other repos
 │   └── rulesets/                      # main-branch protection ruleset
 ├── agents/
@@ -1111,7 +1111,7 @@ github_agentic_pr_reviewer/
 │   └── draw_graph.py                  # python -m graph.draw_graph: save the graph as .mmd + .png
 ├── tools/
 │   └── repo_tools.py                  # read_file, search_code, list_files
-├── templates/pr-review-caller.yml     # copy into a target repo
+├── templates/pr-review.yml            # copy into a target repo
 ├── tests/                             # mirrors the source tree; fixtures/ + helpers.py + test_settings_in_sync.py
 ├── docs/                              # step-11/ holds the lookup architecture page and diagram
 ├── .env.example

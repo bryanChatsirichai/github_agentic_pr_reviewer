@@ -2,7 +2,7 @@
 # Agentic PR Reviewer — reusable workflow
 # ============================================================================
 # Lets OTHER repositories run this reviewer on their PRs. A target repo copies
-# templates/pr-review-caller.yml; setup guide: docs/multi-repo-integration.md.
+# templates/pr-review.yml; setup guide: docs/multi-repo-integration.md.
 #
 # Fork users: also change the checkout `repository:` below to your fork.
 #
