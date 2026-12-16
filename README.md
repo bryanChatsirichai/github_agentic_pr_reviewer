@@ -8,7 +8,7 @@ Docs: [multi-repo setup](docs/multi-repo-integration.md) · [LLM providers](docs
 
 1. **Add the settings** below in the repo you want reviewed (Settings → Secrets and variables → Actions).
 2. **Require approval for outside PRs**: Settings → Actions → General → *Require approval for all external contributors*.
-3. **Copy** [`templates/pr-review-caller.yml`](templates/pr-review-caller.yml) to `.github/workflows/pr-review.yml` on a new branch.
+3. **Copy** [`templates/pr-review.yml`](templates/pr-review.yml) to `.github/workflows/pr-review.yml` on a new branch.
 4. **Open a PR** from that branch. It reviews itself, so you can check the setup before merging.
 
 Not the owner of this repo? Use a fork and point the template's `uses:` line at it. See [fork setup](docs/multi-repo-integration.md#b-fork-setup), which also covers troubleshooting.
@@ -44,7 +44,7 @@ load_review_state → build_pr_context ──(nothing new)──→ end
 
 The logic reviewer starts from the diff. To check who uses the changed code, it can read and search the repo at the PR's head commit ([how it works](docs/step-11/step-11-architecture.md)).
 
-Findings are stored in a hidden block in the bot's own PR comment, not by LangGraph. This repo reviews its own PRs with [`pr-review.yml`](.github/workflows/pr-review.yml). Other repos call [`pr-review-reusable.yml`](.github/workflows/pr-review-reusable.yml).
+Findings are stored in a hidden block in the bot's own PR comment, not by LangGraph. This repo reviews its own PRs with [`self-review.yml`](.github/workflows/self-review.yml). Other repos call [`pr-review-reusable.yml`](.github/workflows/pr-review-reusable.yml).
 
 ## Running locally
 

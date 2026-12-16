@@ -11,9 +11,9 @@ import yaml
 from dotenv import dotenv_values
 
 ROOT = Path(__file__).parents[1]
-SELF_REVIEW = ROOT / ".github/workflows/pr-review.yml"
+SELF_REVIEW = ROOT / ".github/workflows/self-review.yml"
 REUSABLE = ROOT / ".github/workflows/pr-review-reusable.yml"
-CALLER_TEMPLATE = ROOT / "templates/pr-review-caller.yml"
+CALLER_TEMPLATE = ROOT / "templates/pr-review.yml"
 
 
 def _load(path: Path) -> dict:
