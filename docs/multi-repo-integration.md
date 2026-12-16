@@ -9,7 +9,7 @@ guide shows how to set that up.
 |---|---|
 | **Target repo** | The repo whose PRs you want reviewed, e.g. your app's repo. |
 | **Reviewer repo** | The repo that holds the reviewer code: this repo, or your fork of it. |
-| **Caller workflow** | `.github/workflows/pr-review.yml` in the target repo, a copy of [`templates/pr-review-caller.yml`](../templates/pr-review-caller.yml). It runs on each PR and calls the reusable workflow. |
+| **Caller workflow** | `.github/workflows/pr-review.yml` in the target repo, a copy of [`templates/pr-review.yml`](../templates/pr-review.yml). It runs on each PR and calls the reusable workflow. |
 | **Reusable workflow** | [`.github/workflows/pr-review-reusable.yml`](../.github/workflows/pr-review-reusable.yml) in the reviewer repo. It downloads the reviewer code, runs the review, and posts the result on the target repo's PR. |
 | **`your-name`** | A placeholder. Replace it with your own GitHub user name. |
 
@@ -20,13 +20,13 @@ settings from a different repo.
 
 ### Flow 1: the reviewer repo reviews its own PRs
 
-**One file:** [`.github/workflows/pr-review.yml`](../.github/workflows/pr-review.yml)
+**One file:** [`.github/workflows/self-review.yml`](../.github/workflows/self-review.yml)
 in the reviewer repo.
 
 ```mermaid
 flowchart TB
     A["① PR opened or new commit<br/>in the reviewer repo"]
-    B["② pr-review.yml<br/>• checks out the PR's own code<br/>• reads the reviewer repo's variables + secrets"]
+    B["② self-review.yml<br/>• checks out the PR's own code<br/>• reads the reviewer repo's variables + secrets"]
     C["③ Runs the reviewer"]
     D["④ Review comment on the PR"]
     A --> B --> C --> D
@@ -41,7 +41,7 @@ by its own changes.
 
 | File | Repo | Job |
 |---|---|---|
-| `.github/workflows/pr-review.yml` (copy of [`templates/pr-review-caller.yml`](../templates/pr-review-caller.yml)) | Target repo | Starts on a PR, reads the target repo's variables and secrets, and passes them on |
+| `.github/workflows/pr-review.yml` (copy of [`templates/pr-review.yml`](../templates/pr-review.yml)) | Target repo | Starts on a PR, reads the target repo's variables and secrets, and passes them on |
 | [`.github/workflows/pr-review-reusable.yml`](../.github/workflows/pr-review-reusable.yml) | Reviewer repo | Receives the values, checks out the reviewer code from `main`, and runs the review |
 
 ```mermaid
@@ -71,7 +71,7 @@ permission the caller already grants, so there is nothing extra to set up.
 
 | | Flow 1: self-review | Flow 2: another repo |
 |---|---|---|
-| Workflow files | 1: `pr-review.yml` | 2: the caller in the target repo and `pr-review-reusable.yml` in the reviewer repo |
+| Workflow files | 1: `self-review.yml` | 2: the caller in the target repo and `pr-review-reusable.yml` in the reviewer repo |
 | Settings come from | The reviewer repo | The target repo |
 | Reviewer code that runs | The PR's own code | The reviewer repo's `main` on GitHub |
 | Adding a new setting (e.g. `LOG_LEVEL`) | Add one `env:` line | Add it to **both** files and merge the reviewer repo first (see below) |
@@ -90,7 +90,7 @@ changes, in this order:
    version on GitHub's `main`, not a local copy or another branch.
 3. **Target repo, caller workflow:** pass the value, e.g.
    `log_level: ${{ vars.LOG_LEVEL }}`. Also update
-   [`templates/pr-review-caller.yml`](../templates/pr-review-caller.yml) so
+   [`templates/pr-review.yml`](../templates/pr-review.yml) so
    new repos get it.
 
 Secrets work the same way, through the `secrets:` blocks in both files.
@@ -109,7 +109,7 @@ template** (fork users: click **Sync fork**). Otherwise GitHub rejects the run.
 2. **Merge the change to the reviewer repo's `main`.** From now until step 3,
    reviews fail in target repos that still have the old caller workflow.
 3. **In each target repo, replace the caller workflow** with the new
-   [`templates/pr-review-caller.yml`](../templates/pr-review-caller.yml). Fork
+   [`templates/pr-review.yml`](../templates/pr-review.yml). Fork
    users: point `uses:` at your fork again.
 4. **Delete the old secrets and variables** once a review has worked.
 
@@ -148,7 +148,7 @@ The rule is the same for both setups: put the API key in **the target repo**
 | **Reviewer repo** | **No** | A reusable workflow only gets the secrets and values the caller passes in. It never reads its own repo's secrets or variables. |
 
 There is one exception. If you also want the reviewer repo to **review its own
-PRs** (with its own `pr-review.yml`), that repo needs the same secret and
+PRs** (with its own `self-review.yml`), that repo needs the same secret and
 variables too. Most fork users can skip this.
 
 ---
@@ -197,7 +197,7 @@ flowchart TB
    |---|---|---|
    | `LLM_API_KEY` | *Secrets* | Your provider's API key |
    | `LLM_MODEL` | *Variables* | The model name, e.g. `gpt-6-luna` |
-   | `LLM_PROVIDER_OR_URL` | *Variables* | `openai`, `anthropic` or `google_genai`, or the `https://` address of another provider ([list](llm-providers.md#settings)) |
+   | `LLM_PROVIDER_OR_URL` | *Variables* | `openai`, `anthropic` or `google_genai`, or the `https://` address of another provider ([list](llm-providers.md#set-up-a-provider)) |
 
    All three are required. To switch provider later, change their values. The
    workflow file doesn't change.
@@ -217,7 +217,7 @@ flowchart TB
    approval for all external contributors**. Workflows on PRs from strangers
    then wait until you approve them.
 4. **Add the caller workflow.** On a new branch, copy
-   [`templates/pr-review-caller.yml`](../templates/pr-review-caller.yml) to
+   [`templates/pr-review.yml`](../templates/pr-review.yml) to
    `.github/workflows/pr-review.yml`. No edits are needed. It reads everything
    from the variables and secrets in steps 1–2.
 5. **Open a PR from that branch.** The PR that adds the file triggers its own
@@ -286,7 +286,7 @@ flowchart TB
    add the three LLM settings, turn the reviewer on, optionally choose a log
    level, and require approval for outside PRs.
 2. On a new branch, copy
-   [`templates/pr-review-caller.yml`](../templates/pr-review-caller.yml) to
+   [`templates/pr-review.yml`](../templates/pr-review.yml) to
    `.github/workflows/pr-review.yml`. Change the `uses:` line to your fork:
    ```yaml
    uses: your-name/github_agentic_pr_reviewer/.github/workflows/pr-review-reusable.yml@main
@@ -330,7 +330,7 @@ commits, that also discards this edit. Redo it after syncing.
 | Log says `LLM_… not set` | The named setting is missing, misspelled, on the wrong tab (`LLM_API_KEY` is a secret, the other two are variables), or was added to the reviewer repo instead | Add it to the **target repo** with the exact name from [setup step 1](#for-each-target-repo) |
 | Log says `LLM_PROVIDER_OR_URL=… can't be used` | The provider name is misspelled, is an old one (`google`, `claude`), or is a provider whose package isn't installed | Use `openai`, `anthropic` or `google_genai`, or the provider's `https://` address |
 | Log says the key is invalid or the model was not found | The three LLM settings don't belong together, e.g. one was left behind when switching provider, or your account can't use that model | Check that `LLM_API_KEY`, `LLM_MODEL` and `LLM_PROVIDER_OR_URL` are all for the same provider |
-| VS Code warns `Context access might be invalid` | The editor can't find that secret on GitHub, usually a provider you don't use | Harmless. Missing secrets are passed as empty strings |
+| VS Code warns `Context access might be invalid` | That secret or variable doesn't exist in the repo on GitHub | Add it if it is one of the three `LLM_…` settings, or the run will fail. For `LOG_LEVEL` the warning is harmless: it is optional |
 | Log says `[download] failed, reviewing without lookups` | The target repo could not be downloaded, e.g. the caller's `contents: read` was removed. The review still runs, from the diff alone | Read the reason after the `—`. Check the `permissions:` block |
 | Log ends with `[failed] exit 1, nothing posted` | An error during the review. The text after `—` names it | Read that message. For a provider error, check the key and your account's quota |
 | Posting fails with `403` / `Resource not accessible by integration` | The `permissions:` block was removed or changed in the caller workflow | Restore `contents: read` and `pull-requests: write` |
@@ -366,4 +366,4 @@ PRs from outsiders.
 | Manual run | The **Run workflow** button only appears once the file is on the target repo's default branch. A manual run has no PR, so it only runs a smoke test that checks the GitHub token and the API key. |
 | On/off | Set the target repo's `PR_REVIEW_ENABLED` variable to `on`. Unset or anything else means off (job skipped). Repos that copied the template before this switch existed keep running until they copy the new template. |
 | Debug logs | Set the target repo's `LOG_LEVEL` variable to `DEBUG`. Unset means INFO. |
-| Why two workflow files | The reviewer repo reviews itself with `pr-review.yml` and serves other repos with `pr-review-reusable.yml`. A single shared file would read `github.event.pull_request.*` from the wrong PR. |
+| Why two workflow files | The reviewer repo reviews itself with `self-review.yml`, because it runs the reviewer code from the PR, so a change to the reviewer is tested on itself. It serves other repos with `pr-review-reusable.yml`, which always runs `main`. |

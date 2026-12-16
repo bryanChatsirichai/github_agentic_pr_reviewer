@@ -118,7 +118,7 @@ flowchart LR
 | Concurrency | One run per PR; a newer push cancels the in-flight run |
 | Token | `GITHUB_TOKEN` with `contents: read`, `pull-requests: write` |
 | Runner | `ubuntu-latest`, `astral-sh/setup-uv` (Python 3.12), `uv sync`, then the entry point |
-| LLM config | `LLM_API_KEY` secret, `LLM_MODEL` and `LLM_PROVIDER_OR_URL` variables. All required, no default model ([`llm-providers.md`](llm-providers.md#settings)) |
+| LLM config | `LLM_API_KEY` secret, `LLM_MODEL` and `LLM_PROVIDER_OR_URL` variables. All required, no default model ([`llm-providers.md`](llm-providers.md#set-up-a-provider)) |
 | Logging | `LOG_LEVEL` repo variable (default INFO); the `pr-reviewer.flow` trace stays at INFO (section 9.4) |
 
 `opened` starts the first review. `synchronize` runs on each push. `reopened` takes the same stateful path as `synchronize`: comments survive while a PR is closed, but the head may have moved. Comments alone do not start a run.
@@ -127,14 +127,14 @@ flowchart LR
 
 | Option | Where the workflow lives | Status |
 |---|---|---|
-| Per-repository workflow | copied into each repo | ✅ used for this repo's self-review (`pr-review.yml`) |
-| Reusable workflow (`workflow_call`) | this repo; callers keep a thin wrapper (`templates/pr-review-caller.yml`) | ✅ |
+| Per-repository workflow | copied into each repo | ✅ used for this repo's self-review (`self-review.yml`) |
+| Reusable workflow (`workflow_call`) | this repo; callers keep a thin wrapper (`templates/pr-review.yml`) | ✅ |
 | GitHub App / webhook service | a central service | 📋 future |
 
 ```mermaid
 flowchart LR
     subgraph caller ["Target repo"]
-        CW["pr-review.yml<br/>from templates/pr-review-caller.yml"]
+        CW["pr-review.yml<br/>from templates/pr-review.yml"]
         CPR[(Caller PR)]
     end
     subgraph this ["Reviewer repo (public): this repo for the owner, or a user's fork"]
@@ -146,7 +146,7 @@ flowchart LR
     CODE -->|"③ caller's github.token<br/>posts the review comment"| CPR
 ```
 
-The owner's repos call this repo; anyone else forks it and points both the caller's `uses:` and the reusable checkout at the fork. In a called workflow, `github.token`, `github.repository` and `github.event` belong to the **caller**, so the reviewer posts on the caller's PR with the caller's permissions. The checkout is pinned to the reviewer repo (the default would fetch the caller's). Callers forward only `LLM_API_KEY`, never `secrets: inherit`. The self-review workflow stays a separate file, because `github.event.pull_request.*` would resolve to the wrong PR in a shared file. Details: [`multi-repo-integration.md`](multi-repo-integration.md).
+The owner's repos call this repo; anyone else forks it and points both the caller's `uses:` and the reusable checkout at the fork. In a called workflow, `github.token`, `github.repository` and `github.event` belong to the **caller**, so the reviewer posts on the caller's PR with the caller's permissions. The checkout is pinned to the reviewer repo (the default would fetch the caller's). Callers forward only `LLM_API_KEY`, never `secrets: inherit`. The self-review workflow stays a separate file, because it runs the reviewer code from the PR, so a change to the reviewer is tested on itself. The reusable workflow always runs `main`. Details: [`multi-repo-integration.md`](multi-repo-integration.md).
 
 **Technology**
 
@@ -168,7 +168,7 @@ Layered view, top to bottom: entry → orchestration → agents → external sys
 
 ```mermaid
 flowchart TB
-    WF["GitHub Actions workflows<br/>pr-review.yml · pr-review-reusable.yml"]
+    WF["GitHub Actions workflows<br/>self-review.yml · pr-review-reusable.yml"]
     ENTRY["orchestrator/main.py · run_review<br/>CLI · config check · exit codes"]
 
     subgraph ORCH ["Orchestration — graph/ + orchestrator/"]
@@ -288,7 +288,7 @@ flowchart LR
     class OK,OK2,KEEP outcome
 ```
 
-If anything in the reviewer's path fails while it has tools, the path runs once more from the diff alone, starting at the structured call; only a failure there fails the run. A failed re-check or judgment only leaves one finding unchanged. `resolve_model()` runs before any GitHub write, so configuration errors fail fast.
+If anything in the reviewer's path fails while it has tools, the path runs once more from the diff alone, starting at the structured call; only a failure there fails the run. A failed re-check or judgment only leaves one finding unchanged. `main.py` checks the settings (`resolve_model()`) and builds the model once (`get_llm()`) before the graph starts, so a missing setting or an unusable provider name fails fast, even when there is nothing new to review.
 
 **Responsibility boundary: orchestrator data vs. agent tools.** PR data is fetched by the orchestrator and placed in the prompt; agents never request it. Making an LLM decide to fetch data every run needs would burn tokens and risk the step being skipped. Agent tools (section 11.4) are only for optional lookups in a downloaded copy of the repo.
 
@@ -499,7 +499,7 @@ sequenceDiagram
     rect rgba(120, 120, 120, 0.10)
         Note over M,GC: 1 · Boot — [start] [github] [config]
         M->>GC: verify_connection()
-        M->>M: resolve_model()
+        M->>M: resolve_model() · get_llm()
     end
 
     rect rgba(70, 130, 230, 0.10)
@@ -1022,10 +1022,12 @@ There are no GitHub tools, and GitHub writes stay orchestrator-only permanently.
 
 | Limitation | Impact / mitigation |
 |---|---|
-| Provider errors outside `ModelError` | LangChain maps most provider errors to `langchain_core.exceptions.ModelError`, but not HTTP 409, 413 and 422 (all three providers) or a failed connection (Google). In the reviewer's tool stage these fall back to the diff alone; in any other LLM call they end the run with a traceback, nothing posted |
+| Provider errors outside `ModelError` | LangChain maps most provider errors to `langchain_core.exceptions.ModelError`, but not HTTP 409, 413 and 422 (OpenAI, Anthropic and Google), a failed connection (Google), or, from an OpenAI-compatible address, HTTP 402 (out of credit) and an error sent with status 200. In the reviewer's tool stage these fall back to the diff alone; in any other LLM call they end the run with a traceback, nothing posted |
 | Lookups see one repo at one commit | No git history, other repos, installed packages or submodules; Git LFS files show as pointer text |
 | Secrets committed to the reviewed repo | The reviewer can read them like any other file and send them to the LLM provider |
-| Tools tried with OpenAI only | Google and Claude are untested with tools; a failure falls back to the diff alone |
+| Tools tried with OpenAI only | Google, Claude and every provider used through a web address are untested with tools; a failure falls back to the diff alone |
+| Models named `gpt-6…` at a web address | LangChain sends their lookups to `/responses`. If the provider doesn't offer it, the review uses the diff alone, with a warning in the log |
+| Malformed `LLM_PROVIDER_OR_URL` address | Only the `https://` prefix is checked. An address with e.g. an invalid port ends the run with a traceback, nothing posted |
 | A judge call without an answer loses the reply | Provider error or unusable reply: the finding keeps its status, but the post moves the cutoff past the reply, so it is not judged again. The developer has to reply again |
 | A reply posted during a run is never judged | Comments are read before the reviewer call; a reply landing before the post falls behind the new cutoff. Fix: store the newest comment id read in the state and use it as the next cutoff |
 | Rolling back the code can lose state | Older code rejects blocks with newer fields and falls back to an earlier block, whose lower `next_id` can reuse IDs already shown. Avoid rollbacks across schema changes, or bump `schema_version` |
@@ -1063,7 +1065,7 @@ There are no GitHub tools, and GitHub writes stay orchestrator-only permanently.
 github_agentic_pr_reviewer/
 ├── .github/
 │   ├── workflows/
-│   │   ├── pr-review.yml              # self-review of this repo's PRs
+│   │   ├── self-review.yml            # self-review of this repo's PRs
 │   │   └── pr-review-reusable.yml     # workflow_call for other repos
 │   └── rulesets/                      # main-branch protection ruleset
 ├── agents/
@@ -1109,8 +1111,8 @@ github_agentic_pr_reviewer/
 │   └── draw_graph.py                  # python -m graph.draw_graph: save the graph as .mmd + .png
 ├── tools/
 │   └── repo_tools.py                  # read_file, search_code, list_files
-├── templates/pr-review-caller.yml     # copy into a target repo
-├── tests/                             # mirrors the source tree; fixtures/ + helpers.py
+├── templates/pr-review.yml            # copy into a target repo
+├── tests/                             # mirrors the source tree; fixtures/ + helpers.py + test_settings_in_sync.py
 ├── docs/                              # step-11/ holds the lookup architecture page and diagram
 ├── .env.example
 ├── pyproject.toml
