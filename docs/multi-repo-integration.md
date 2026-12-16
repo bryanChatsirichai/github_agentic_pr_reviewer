@@ -197,7 +197,7 @@ flowchart TB
    |---|---|---|
    | `LLM_API_KEY` | *Secrets* | Your provider's API key |
    | `LLM_MODEL` | *Variables* | The model name, e.g. `gpt-6-luna` |
-   | `LLM_PROVIDER_OR_URL` | *Variables* | `openai`, `anthropic` or `google_genai`, or the `https://` address of another provider ([list](llm-providers.md#settings)) |
+   | `LLM_PROVIDER_OR_URL` | *Variables* | `openai`, `anthropic` or `google_genai`, or the `https://` address of another provider ([list](llm-providers.md#set-up-a-provider)) |
 
    All three are required. To switch provider later, change their values. The
    workflow file doesn't change.
@@ -330,7 +330,7 @@ commits, that also discards this edit. Redo it after syncing.
 | Log says `LLM_… not set` | The named setting is missing, misspelled, on the wrong tab (`LLM_API_KEY` is a secret, the other two are variables), or was added to the reviewer repo instead | Add it to the **target repo** with the exact name from [setup step 1](#for-each-target-repo) |
 | Log says `LLM_PROVIDER_OR_URL=… can't be used` | The provider name is misspelled, is an old one (`google`, `claude`), or is a provider whose package isn't installed | Use `openai`, `anthropic` or `google_genai`, or the provider's `https://` address |
 | Log says the key is invalid or the model was not found | The three LLM settings don't belong together, e.g. one was left behind when switching provider, or your account can't use that model | Check that `LLM_API_KEY`, `LLM_MODEL` and `LLM_PROVIDER_OR_URL` are all for the same provider |
-| VS Code warns `Context access might be invalid` | The editor can't find that secret on GitHub, usually a provider you don't use | Harmless. Missing secrets are passed as empty strings |
+| VS Code warns `Context access might be invalid` | That secret or variable doesn't exist in the repo on GitHub | Add it if it is one of the three `LLM_…` settings, or the run will fail. For `LOG_LEVEL` the warning is harmless: it is optional |
 | Log says `[download] failed, reviewing without lookups` | The target repo could not be downloaded, e.g. the caller's `contents: read` was removed. The review still runs, from the diff alone | Read the reason after the `—`. Check the `permissions:` block |
 | Log ends with `[failed] exit 1, nothing posted` | An error during the review. The text after `—` names it | Read that message. For a provider error, check the key and your account's quota |
 | Posting fails with `403` / `Resource not accessible by integration` | The `permissions:` block was removed or changed in the caller workflow | Restore `contents: read` and `pull-requests: write` |
