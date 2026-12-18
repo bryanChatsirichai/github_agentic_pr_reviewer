@@ -87,7 +87,7 @@ flowchart LR
 | | 9 | Re-check pass, developer explanations, status labels, "Overall" counts open findings | ✅ |
 | | 9b | Inline review threads, thread replies as explanations | ✅ threads are resolved by hand (section 11.2) |
 | E Agentic structure | 10 | LangGraph graph skeleton: the same review run as 9 nodes (section 11.3) | ✅ |
-| | 11 | The logic reviewer can look up code outside the diff (section 11.4) | 🚧 |
+| | 11 | The logic reviewer can look up code outside the diff (section 11.4) | ✅ |
 | | 12–14 | Critic, judge, specialised reviewers | 📋 |
 
 Task lists and verification records per step: [`implementation-roadmap.md`](implementation-roadmap.md).

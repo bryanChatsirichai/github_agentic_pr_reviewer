@@ -1,6 +1,6 @@
 # Implementation Roadmap — Setup to Prototype
 
-> **Status:** Steps 0–10 done; Step 11 built, live checks in progress
+> **Status:** Steps 0–11 done
 > **Companion to:** `agentic-pr-review-system-design.v1.md`
 > **Purpose:** Break the design into small, modular, verifiable steps. Each step is self-contained and can only depend on earlier steps. Finish a step → verify it → move on. No step requires hopping between unrelated parts of the codebase.
 
@@ -39,7 +39,7 @@ General rules:
 - [x] Step 9 — Finding re-check pass
 - [x] Step 9b — Inline review threads
 - [x] Step 10 — LangGraph graph skeleton
-- [ ] Step 11 — Tools layer (built, live checks in progress)
+- [x] Step 11 — Tools layer
 - [ ] Step 12 — Critic (verification loop)
 - [ ] Step 13 — Judge + confidence policy
 - [ ] Step 14 — Specialized reviewers
@@ -526,13 +526,13 @@ Decided 2026-12-09: equivalence is the offline Step 9 / 9b scenarios in `test_ma
 
 ---
 
-### [ ] Step 11 — Tools layer (agents can investigate)
+### [x] Step 11 — Tools layer (agents can investigate)
 
 **Goal:** Reviewer agents can call tools instead of trusting the diff alone.
 
 **Depends on:** Step 10.
 
-**Status (2026-12-15):** built and running on PR #17; not all live checks are done (below). How it works, with a diagram: [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md).
+**Status (2026-12-18):** done. Merged with PR #17 and verified on real PRs (below); two follow-ups are open. How it works, with a diagram: [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md).
 
 **Creates:**
 
@@ -564,13 +564,16 @@ The reasons for these choices are in the system design, section 10.
 
 **Done when:** A test PR where the bug is only visible outside the diff (e.g., caller passes bad input defined in another file) gets correctly found — impossible without tools.
 
-**Verification so far (2026-12-15):** `uv run pytest` — 446 passed, offline. All live checks used `gpt-6-luna`.
+**Verified (2026-12-18):** `uv run pytest` — 460 passed, offline. All live checks used `gpt-6-luna`.
 
 - [x] **Cross-file bug, without a PR:** a made-up change from a fraction to a percentage broke a caller in an untouched file. Without tools the reviewer approved it (4 of 4 runs); with tools it reported the broken caller at the changed line (4 of 4 runs, 2-3 rounds, 3-4 lookups, 6,000-8,000 input tokens).
-- [x] **A real PR in this repo:** PR #17 at `0c9aee7`: 11 files, 3 rounds, 12 lookups, 52 s, 86,879 input tokens, 4 LLM calls. It found F001 (some provider errors skipped the fallback), and the next push F002 (refused lookups were counted). Both were real, and the bot marked both as fixed after the pushes that fixed them. The third review found F003 (an empty file read as one line), also real; its fix is not pushed yet. These runs did not have the prompt's "Looking up other code" section yet.
-- [ ] A cross-file bug on a PR ("Done when").
-- [ ] A PR in a repo that calls the reusable workflow, with the log showing lookups in that repo.
-- [ ] Limits lowered from the rounds and lookups seen on more PRs.
+- [x] **A real PR in this repo:** PR #17 at `0c9aee7`: 11 files, 3 rounds, 12 lookups, 52 s, 86,879 input tokens, 4 LLM calls. It found F001 (some provider errors skipped the fallback), and the next push F002 (refused lookups were counted). Both were real, and the bot marked both as fixed after the pushes that fixed them. The third review found F003 (an empty file read as one line), also real; it was fixed at `242c94e` and the bot marked it as fixed. The first three runs did not have the prompt's "Looking up other code" section yet.
+- [x] **A cross-file bug on a PR ("Done when"):** PR #19 at `ada7d4a` (2026-12-16) changed three docs files only. The bot looked up `orchestrator/main.py` and `clients/github.py`, neither in the PR, and reported F001: the documented quick check also needs GitHub credentials, because `main.py` connects to GitHub first. Real, and fixed in `180051d`. 6 rounds, 21 lookups, 30 s, 141,552 input tokens, 7 LLM calls.
+- [x] **A PR in a repo that calls the reusable workflow:** `chrome_sidebar_extension` PR #10 at `de1fb0e` (2026-12-16). The log shows the bot reading, listing and searching that repo's files: 3 rounds, 9 lookups, 21 s, 17,933 input tokens, 4 LLM calls, no findings.
+
+**Follow-ups (do not block Step 12):**
+
+- [ ] Limits lowered from the rounds and lookups seen on more PRs. Highest so far: 6 rounds and 21 lookups (PR #19).
 - [ ] Google and Claude with tools.
 
 ---
