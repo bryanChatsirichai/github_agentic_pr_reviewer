@@ -208,7 +208,7 @@ flowchart TB
     MAIN -->|"4b explanations"| EXP
     MAIN -->|"3b read · 8 sync threads"| THR
     MAIN -->|"6b critic"| CRT
-    MAIN -->|"5 · 6b download"| DL
+    MAIN -->|"5 download"| DL
     MAIN -->|"5 review"| REV
     REV --> LOOP
     CRT -->|"lookups, then<br/>one form"| LOOP & STR
@@ -247,7 +247,7 @@ Every module uses the Pydantic contracts in `models/` (section 6.1); that depend
 | `orchestrator/memory.py` | State block render/parse, `load_memory` / `save_memory`, `resolve_bot_login`, lifecycle table, IDs, `cut_snippet`, `drop_duplicates`, `file_new_findings` |
 | `orchestrator/threads.py` | Inline threads, pure (no I/O): `commentable_lines`, `finding_marker` / `threads_by_finding`, `plan_thread_actions`, `thread_replies` (section 11.2) |
 | `clients/github.py` | Every GitHub API read and write: PR metadata, files (with blob SHA), diff rendering, `compare_commits`, `get_merge_base_sha`, `get_file_content`, `file_exists`, bot comments, all comments (with `author_association`), `post_review_comment`, and for threads `get_review_threads` (GraphQL, all pages), `post_inline_comments`, `reply_to_review_comment`, `set_thread_resolved`. `repo`/`client` are injectable for offline tests |
-| `clients/download_reviewed_repo.py` | `download_reviewed_repo`: the reviewed repo at the head commit, in a temporary folder that is deleted when the node using it ends |
+| `clients/download_reviewed_repo.py` | `download_reviewed_repo`: the reviewed repo at the head commit, once per run, into a temporary folder that `run_review` deletes when the run ends |
 | `tools/repo_tools.py` | `build_repo_tools`: the read-only lookup tools over that download (section 11.4) |
 | `agents/llm.py` | Provider-agnostic chat model from the three `LLM_*` settings; counts LLM calls per agent and logs token usage |
 | `agents/tool_loop.py` | `look_up_code`: runs the model's lookups until it answers or reaches a limit |
@@ -303,7 +303,7 @@ If anything in the reviewer's path fails while it has tools, the path runs once 
 | Orchestrator | PR metadata, files, compares, bot comments, merge-base | Every run |
 | Orchestrator | Review threads (GraphQL) | Every run with new code |
 | Orchestrator | Head file contents, human PR comments | Only when a step needs them; each head file once per run |
-| Orchestrator | The reviewed repo at the head commit (`git fetch`, no history) | Every run with new code, before the logic reviewer; again for the critic when there are new findings |
+| Orchestrator | The reviewed repo at the head commit (`git fetch`, no history) | Every run with new code, before the logic reviewer; the critic uses the same copy |
 | Logic reviewer, critic | Files, code search and file names in that copy | Only when it asks, through the tools |
 
 ---
@@ -575,9 +575,8 @@ sequenceDiagram
         end
 
         rect rgba(70, 130, 230, 0.10)
-            Note over M,LLM: 6b · Critic — [download] [agent] [tool] [critic] [status]
+            Note over M,LLM: 6b · Critic — [agent] [tool] [critic] [status]
             opt there are new findings
-                M->>GH: download the reviewed repo again
                 M->>LLM: critic (diff + new findings), with lookups as in step 5
                 LLM-->>M: CriticReview → rejected, or marked "Needs verification"
             end
@@ -608,7 +607,7 @@ sequenceDiagram
 | 4b | Explanations | `check_developer_explanations` (node-5) | Trusted developer replies, in PR comments or threads, judged (section 8.3); after 4a so a just-resolved finding is not judged | `[explain]` `[agent]` `[status]` |
 | 5 | Review | `run_logic_reviewer` (node-6) | Logic reviewer sees the diff and the up-to-date previous findings, and can look up other code at the head commit (section 11.4) | `[download]` `[agent]` `[tool]` `[review]` |
 | 6 | Dedupe, file | `dedupe_and_file_new_findings` (node-7) | Repeats dropped; new findings get IDs and snippets (section 6.4) | `[dedupe]` `[file]` |
-| 6b | Critic | `run_critic` (node-8) | The new findings checked against the code: rejected ones are dismissed, uncertain ones marked "Needs verification" (section 11.5) | `[download]` `[agent]` `[tool]` `[critic]` `[status]` |
+| 6b | Critic | `run_critic` (node-8) | The new findings checked against the code: rejected ones are dismissed, uncertain ones marked "Needs verification" (section 11.5) | `[agent]` `[tool]` `[critic]` `[status]` |
 | 7 | Post | `post_summary_comment` (node-9) | Coverage recorded (`reviewed_sha`, `base_ref`, `base_merge_sha`, `file_shas` without deleted files); comment + state posted in one call | `[post]` `[exit]` |
 | 8 | Sync threads | `sync_inline_threads` (node-10) | New inline comments for open findings on diff lines; one reply per status change (section 11.2) | `[threads]` |
 
@@ -625,12 +624,12 @@ Steps 4a and 4b run **before** the reviewer so it is shown current statuses and 
 | `FindingParseError` (reviewer output unparseable twice) | Exit 1, nothing posted |
 | `StateTooLargeError` (state block over the cap) | Exit 1, nothing posted |
 | Network error reaching GitHub after PyGithub's retries (`requests.exceptions.RequestException`, e.g. `RetryError` on repeated 503s, seen live on PR #10) | Exit 1, nothing posted `[failed]` |
-| Repo download for the tools fails (git error, 120 s timeout) | Not fatal: the reviewer works from the diff alone |
+| Repo download for the tools fails (git error, 120 s timeout) | Not fatal: the reviewer works from the diff alone, and the critic is skipped |
 | Any error, or an unusable answer, while the reviewer works with tools | Not fatal: it starts again from the diff alone |
 | LLM provider error in the reviewer's call on the diff alone (`langchain_core.exceptions.ModelError`: rate limit, timeout, outage, bad key) | Exit 1, nothing posted `[failed]` |
 | LLM provider error (`ModelError`) in a re-check or judge call | Not fatal: that finding keeps its status, as for an unparseable reply (below) |
 | Re-check gets no answer (provider error, reply unparseable twice, head file unreadable: directory, over 1 MB) | Not fatal: that finding keeps its status, and its file is left out of `file_shas` so the next run with new code re-checks it rather than calling the file unchanged |
-| The critic's download or any of its AI calls fails, or it skips a finding | Not fatal: those findings are shown as the reviewer reported them |
+| Any of the critic's AI calls fails, or it skips a finding | Not fatal: those findings are shown as the reviewer reported them |
 | Judge gets no answer (provider error, reply unparseable twice) | Not fatal: that finding keeps its status; the reply is not judged again (section 12) |
 | Threads unreadable, or a thread post / reply / resolve fails | Not fatal: a warning; the summary and state are already saved. A failed post or reply is retried by the next run with new code (a noop re-run touches no threads); a refused resolve is not (section 11.2) |
 
@@ -855,7 +854,7 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 The re-check, the judge and the critic's final call can each be retried once on an unusable answer. The reviewer's worst case is 24 calls: 20 rounds, the structured call and its retry, then both again from the diff alone.
 
 - **Lookups.** Each round resends the conversation, so rounds cost more than lookups. PR #17 (11 files, `gpt-6-luna`): 3 rounds, 12 lookups, 52 s, 86,879 input tokens, 65% of them cached.
-- **Download.** This repo takes about 1 s, `django/django` 3 s, `microsoft/vscode` 18 s (97 MB); one search takes at most 1.4 s there. Measured on a PC, not on a runner. With new findings it happens twice, once for the critic.
+- **Download.** This repo takes about 1 s, `django/django` 3 s, `microsoft/vscode` 18 s (97 MB); one search takes at most 1.4 s there. Measured on a PC, not on a runner. It happens once per run with new code.
 - Most previous findings cost nothing (blob-SHA skip). Head files are fetched once per run and shared between the re-check, the judge and new-finding snippets.
 - `locate_line` takes about 0.07 s for an exact match on a 10,000-line file (cheap upper bounds, nearest-first search, early exit).
 - State block ≤ 40,000 chars; descriptions capped at 1,000 chars, rejection reasons at 300.
@@ -895,7 +894,8 @@ The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the a
 | **Download the reviewed repo with `git fetch`; the tools read from git, not from files** | A second checkout step in both workflows; GitHub's code search; opening files with path checks | The reusable workflow never checks out the calling repo, and the self-review checks out a merge commit. A fetch gives the same commit as the diff in every setup, with no change for callers. Code search does not cover PR branches. Reading from git leaves no path to escape from | 2026-12-15 |
 | **Lookups in our own loop, before the structured answer** | Tools and structured output in one call; `create_agent`; searching for changed names ourselves; sending the whole repo | A structured call leaves the model no way to ask. `create_agent` is ruled out by the [framework decision](framework-decision.md). Searching first guesses what matters, and a whole repo is too large | 2026-12-15 |
 | **Three tools; no git diff, log or blame** | All six from the first plan | The diff is in the prompt. `log` and `blame` need the full history, and nothing needs them yet | 2026-12-15 |
-| **Critic after filing, checking once** | Critic before filing; the loop back to the reviewer from the start | After filing, repeats are gone and findings have their IDs, so no extra state is needed. The loop waits until real PRs show how often the answer is uncertain | 2026-12-18 |
+| **Critic after filing, checking once** | Critic before filing; the loop back to the reviewer from the start | After filing, repeats are gone and findings have their IDs, so that step needs no change. The loop waits until real PRs show how often the answer is uncertain | 2026-12-18 |
+| **One download per run, deleted by `run_review`** | One download per agent; a last graph node that deletes it | Both agents need the same commit. A last node would not run after a failure | 2026-12-18 |
 | **The critic's rejections shown in a folded list** | Saved but not shown | Readers can notice a wrong rejection, which cannot be undone | 2026-12-18 |
 | **LangGraph 1.x, introduced in Step 10 as a pure refactor** | CrewAI; plain LangChain; graph from day one | Behaviour first, then structure, verified by equivalence ([`framework-decision.md`](framework-decision.md)) | 2026-10-22 |
 
@@ -1007,7 +1007,7 @@ How it works, with a diagram, an example, the limits and what happens on failure
 
 In short: `run_logic_reviewer` downloads the reviewed repo at the PR's head commit, the model can look things up in it with three read-only tools (`search_code`, `read_file`, `list_files`), and then it returns its `ReviewResult`.
 
-The critic (Step 12) uses the same tools and loop, with its own download. The critic's loop and the other reviewers (Step 14) should share one download instead.
+The critic (Step 12) uses the same download, tools and loop. The other reviewers (Step 14) can too, once the download no longer happens inside `run_logic_reviewer`.
 
 There are no GitHub tools, and GitHub writes stay orchestrator-only permanently. MCP, test-executing and security-scanning tools come after the prototype.
 

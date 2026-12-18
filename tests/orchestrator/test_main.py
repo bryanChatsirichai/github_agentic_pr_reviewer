@@ -5,8 +5,6 @@ at ``clients.github`` so the real ``save_memory`` still appends the state.
 """
 
 from collections import Counter
-from contextlib import nullcontext
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -59,7 +57,7 @@ def stub_review(monkeypatch):
     monkeypatch.setattr(nodes_module, "get_file_content", lambda path, ref: "line\n" * 20)
     monkeypatch.setattr(nodes_module, "get_merge_base_sha", lambda base, head: "mergebase789")
     monkeypatch.setattr(nodes_module, "get_pr_comments", lambda pr: [])
-    monkeypatch.setattr(nodes_module, "download_reviewed_repo", lambda sha: nullcontext(None))
+    monkeypatch.setattr(nodes_module, "download_reviewed_repo", lambda folder, sha: False)
     monkeypatch.setattr(
         nodes_module,
         "build_rechecker",
@@ -402,21 +400,21 @@ def test_main_reviews_against_the_loaded_state(monkeypatch, stub_review) -> None
 
 
 @pytest.mark.parametrize(
-    "folder, expected_tools",
+    "downloaded, expected_tools",
     [
-        (Path("my-app"), ["read_file", "search_code", "list_files"]),
+        (True, ["read_file", "search_code", "list_files"]),
         # The download failed: review from the diff, as without tools.
-        (None, []),
+        (False, []),
     ],
 )
 def test_main_gives_the_reviewer_tools_for_the_head_commit(
-    monkeypatch, stub_review, folder, expected_tools
+    monkeypatch, stub_review, downloaded, expected_tools
 ) -> None:
     seen = {}
 
-    def download(commit_sha):
+    def download(folder, commit_sha):
         seen["sha"] = commit_sha
-        return nullcontext(folder)
+        return downloaded
 
     def build(name, tools):
         seen["tools"] = [t.name for t in tools]
@@ -947,8 +945,7 @@ def stub_critic(monkeypatch, findings, answers, *, rating="comment", downloaded=
             for i, answer in answers.items()
         }
 
-    folder = Path("my-app") if downloaded else None
-    monkeypatch.setattr(nodes_module, "download_reviewed_repo", lambda sha: nullcontext(folder))
+    monkeypatch.setattr(nodes_module, "download_reviewed_repo", lambda folder, sha: downloaded)
     monkeypatch.setattr(nodes_module, "build_critic", lambda tools: SimpleNamespace(check=check))
     monkeypatch.setattr(
         nodes_module,
@@ -997,6 +994,37 @@ def test_main_applies_the_critics_answers(monkeypatch, stub_review, caplog) -> N
     threads = post_args[-1]
     assert [t["line"] for t in threads] == [2, 16]
     assert "Needs verification" in threads[1]["body"]
+
+
+@pytest.mark.parametrize("post_fails, exit_code", [(False, 0), (True, 1)])
+def test_main_downloads_once_for_both_agents_and_deletes_it_at_the_end(
+    monkeypatch, stub_review, post_fails, exit_code
+) -> None:
+    stub_critic(monkeypatch, [make_finding()], {})
+    downloads, critic_saw_the_code = [], []
+
+    def download(folder, commit_sha):
+        (folder / "code.py").write_text("x = 1")
+        downloads.append(folder)
+        return True
+
+    def check(context, findings):
+        critic_saw_the_code.append((downloads[0] / "code.py").exists())
+        return {}
+
+    def fail(*args, **kwargs):
+        raise GithubException(500, {"message": "down"})
+
+    monkeypatch.setattr(nodes_module, "download_reviewed_repo", download)
+    monkeypatch.setattr(nodes_module, "build_critic", lambda tools: SimpleNamespace(check=check))
+    if post_fails:
+        monkeypatch.setattr(github_client, "post_review_comment", fail)
+
+    assert main(["--pr", "42", "--event", "opened"]) == exit_code
+
+    assert critic_saw_the_code == [True]
+    assert len(downloads) == 1
+    assert not downloads[0].exists()
 
 
 def test_main_approves_when_the_critic_rejected_everything(monkeypatch, stub_review) -> None:

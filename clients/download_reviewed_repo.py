@@ -10,9 +10,6 @@ import base64
 import logging
 import os
 import subprocess
-import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 flow = logging.getLogger("pr-reviewer.flow")
@@ -23,20 +20,12 @@ GITHUB_URL = "https://github.com"
 FETCH_TIMEOUT_SECONDS = 120
 
 
-@contextmanager
-def download_reviewed_repo(commit_sha: str) -> Iterator[Path | None]:
-    """Yield a bare git repository holding only ``commit_sha``, then delete it.
+def download_reviewed_repo(folder: Path, commit_sha: str) -> bool:
+    """Make the empty ``folder`` a bare git repository holding only ``commit_sha``.
 
-    Yields None when the download fails: the review then runs without
-    lookups instead of failing.
+    Returns False on any git failure: the review then runs without lookups
+    instead of failing. The caller deletes the folder.
     """
-    with tempfile.TemporaryDirectory(prefix="reviewed-repo-", ignore_cleanup_errors=True) as name:
-        folder = Path(name)
-        yield folder if _fetch(folder, commit_sha) else None
-
-
-def _fetch(folder: Path, commit_sha: str) -> bool:
-    """Fetch ``commit_sha`` without history into ``folder``; False on any git failure."""
     url = f"{GITHUB_URL}/{os.environ.get('GITHUB_REPOSITORY')}.git"
     login = base64.b64encode(f"x-access-token:{os.environ.get('GITHUB_TOKEN')}".encode()).decode()
     # Settings passed through the environment keep the token out of the

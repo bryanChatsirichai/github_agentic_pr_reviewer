@@ -11,6 +11,8 @@ each writes, are in ``graph/review_graph.py``; this module writes
 import argparse
 import logging
 import os
+import tempfile
+from pathlib import Path
 
 from dotenv import load_dotenv
 from github import GithubException
@@ -84,8 +86,12 @@ def run_review(pr_number: int) -> ReviewResult | None:
     # Built only to check the provider: a run with nothing new to review never
     # uses the model, and would otherwise succeed with a wrong setting.
     llm.get_llm()
-    # Invoke the review graph with a state containing the PR number.
-    output = build_review_graph().invoke(ReviewGraphState(pr_number=pr_number))
+    # The folder the graph downloads the reviewed repo into. Deleted here, because
+    # a last node in the graph would not run after a failure.
+    with tempfile.TemporaryDirectory(prefix="reviewed-repo-", ignore_cleanup_errors=True) as folder:
+        output = build_review_graph().invoke(
+            ReviewGraphState(pr_number=pr_number, repo_folder=Path(folder))
+        )
     # A noop run ends before the reviewer, so review_result is never set.
     return output.get("review_result")
 

@@ -18,6 +18,8 @@ The graph has the same 9 nodes as in Step 10. Only `run_logic_reviewer` changed 
 
 When this repo reviews its own PRs, both downloads are of this repo. The second is still needed: the workflow checks out the PR merged into `main`, which can have different line numbers from the diff.
 
+Since Step 12, the second download is kept until the run ends, because [the critic](../step-12/step-12-architecture.md) uses it too.
+
 ## Example
 
 A PR changes `member_discount()` to return `15` instead of `0.15`. `checkout/total.py` is not in the PR, but it calculates `1 - member_discount(member)`.
@@ -38,7 +40,7 @@ The finding sits on the changed line, not in `checkout/total.py`, because GitHub
 | Part | File | Job |
 |---|---|---|
 | Node | `graph/nodes.py` · `run_logic_reviewer_node` | Downloads the repo, builds the tools, runs the reviewer |
-| Download | `clients/download_reviewed_repo.py` | Fetches the reviewed repo at the PR's head commit, without history, and deletes it afterwards |
+| Download | `clients/download_reviewed_repo.py` | Fetches the reviewed repo at the PR's head commit, without history |
 | Tools | `tools/repo_tools.py` | Look things up in that commit |
 | Loop | `agents/tool_loop.py` | Passes requests and results between the AI and the tools, and applies the limits. Lookups come first and the review last, because a call that demands the finished review leaves the AI no way to ask |
 | Reviewer | `agents/reviewer_agents/factory.py` · `Reviewer` | Turns the AI's answer into a `ReviewResult`; falls back to the diff alone |

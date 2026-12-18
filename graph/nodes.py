@@ -195,26 +195,28 @@ def check_developer_explanations_node(graph_state: ReviewGraphState) -> dict:
 
 def run_logic_reviewer_node(graph_state: ReviewGraphState) -> dict:
     """Ask the logic reviewer for new issues in the diff. It can look up
-    other code of the repo at the head commit, if that could be downloaded."""
-    pr_context = graph_state.pr_context
+    other code of the repo at the head commit, if that could be downloaded.
+    The critic uses the same download."""
+    pr_context, repo_folder = graph_state.pr_context, graph_state.repo_folder
     reviewer_name = "logic-reviewer"
-    with download_reviewed_repo(pr_context.head_sha) as repo_folder:
-        tools = build_repo_tools(repo_folder, pr_context.head_sha) if repo_folder else []
-        reviewer_agent = build_reviewer(reviewer_name, tools)
-        flow.info(
-            "[agent] calling reviewer_agent (%s) on the %s diff, %d chars, %d tool(s)",
-            reviewer_name,
-            pr_context.diff_mode,
-            len(pr_context.diff),
-            len(tools),
-        )
-        review_result = reviewer_agent.review(pr_context)
+    if not download_reviewed_repo(repo_folder, pr_context.head_sha):
+        repo_folder = None
+    tools = build_repo_tools(repo_folder, pr_context.head_sha) if repo_folder else []
+    reviewer_agent = build_reviewer(reviewer_name, tools)
+    flow.info(
+        "[agent] calling reviewer_agent (%s) on the %s diff, %d chars, %d tool(s)",
+        reviewer_name,
+        pr_context.diff_mode,
+        len(pr_context.diff),
+        len(tools),
+    )
+    review_result = reviewer_agent.review(pr_context)
     flow.info(
         "[review] %d finding(s), rating=%s",
         len(review_result.findings),
         review_result.overall_rating,
     )
-    return {"review_result": review_result}
+    return {"review_result": review_result, "repo_folder": repo_folder}
 
 
 def dedupe_and_file_new_findings_node(graph_state: ReviewGraphState) -> dict:
@@ -267,16 +269,13 @@ def run_critic_node(graph_state: ReviewGraphState) -> dict:
     if not new_findings:
         flow.info("[agent] critic not called — no new finding")
         return {}
+    if graph_state.repo_folder is None:
+        flow.warning("[critic] not called — no downloaded code to check against")
+        return {}
 
-    # shortcut: downloads the commit the reviewer already had; share one
-    # download when a loop runs the critic more than once per review.
-    with download_reviewed_repo(pr_context.head_sha) as repo_folder:
-        if repo_folder is None:
-            flow.warning("[critic] not called — no downloaded code to check against")
-            return {}
-        critic = build_critic(build_repo_tools(repo_folder, pr_context.head_sha))
-        flow.info("[agent] calling critic for %d finding(s)", len(new_findings))
-        verdicts = critic.check(pr_context, new_findings)
+    critic = build_critic(build_repo_tools(graph_state.repo_folder, pr_context.head_sha))
+    flow.info("[agent] calling critic for %d finding(s)", len(new_findings))
+    verdicts = critic.check(pr_context, new_findings)
 
     shown = []
     for finding in new_findings:

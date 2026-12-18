@@ -18,7 +18,7 @@ recheck_previous_findings     ``[skip-check]`` ``[recheck]`` ``[status]``
 check_developer_explanations  ``[explain]`` ``[status]``
 run_logic_reviewer            ``[download]`` ``[tool]`` ``[review]``
 dedupe_and_file_new_findings  ``[dedupe]`` ``[file]``
-run_critic                    ``[download]`` ``[tool]`` ``[critic]`` ``[status]``
+run_critic                    ``[tool]`` ``[critic]`` ``[status]``
 post_summary_comment          ``[post]`` ``[exit]``
 sync_inline_threads           ``[threads]``
 ============================  ==========================================

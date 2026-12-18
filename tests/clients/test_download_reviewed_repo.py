@@ -2,6 +2,7 @@
 
 import logging
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -22,32 +23,40 @@ def head_sha(monkeypatch, tmp_path) -> str:
     return make_git_repo(tmp_path / "owner" / "my-app.git", {"file_2.py": "get_user(1)\n"})
 
 
-def test_download_holds_the_commit_and_is_deleted_afterwards(head_sha) -> None:
-    with download_reviewed_repo(head_sha) as folder:
-        search_code = build_repo_tools(folder, head_sha)[1]
-        assert search_code.invoke({"text": "get_user("}) == "file_2.py:1:get_user(1)"
-    assert not folder.exists()
+@pytest.fixture
+def folder(tmp_path) -> Path:
+    path = tmp_path / "download"
+    path.mkdir()
+    return path
 
 
-def test_download_is_none_when_the_commit_cannot_be_fetched(head_sha, caplog) -> None:
-    with download_reviewed_repo("0" * 39 + "1") as folder:
-        assert folder is None
+def test_download_holds_the_commit(head_sha, folder) -> None:
+    assert download_reviewed_repo(folder, head_sha) is True
+    search_code = build_repo_tools(folder, head_sha)[1]
+    assert search_code.invoke({"text": "get_user("}) == "file_2.py:1:get_user(1)"
+
+
+def test_download_fails_when_the_commit_cannot_be_fetched(head_sha, folder, caplog) -> None:
+    assert download_reviewed_repo(folder, "0" * 39 + "1") is False
     assert "[download] failed" in caplog.text
 
 
 @pytest.mark.parametrize(
     "error", [FileNotFoundError("git"), subprocess.TimeoutExpired(["git", "fetch"], 120)]
 )
-def test_download_is_none_when_git_is_missing_or_too_slow(monkeypatch, head_sha, error) -> None:
+def test_download_fails_when_git_is_missing_or_too_slow(
+    monkeypatch, head_sha, folder, error
+) -> None:
     def fail(*args, **kwargs):
         raise error
 
     monkeypatch.setattr(download_module.subprocess, "run", fail)
-    with download_reviewed_repo(head_sha) as folder:
-        assert folder is None
+    assert download_reviewed_repo(folder, head_sha) is False
 
 
-def test_token_reaches_git_only_through_the_environment(monkeypatch, head_sha, caplog) -> None:
+def test_token_reaches_git_only_through_the_environment(
+    monkeypatch, head_sha, folder, caplog
+) -> None:
     caplog.set_level(logging.DEBUG)
     real_run, commands, environments = subprocess.run, [], []
 
@@ -57,8 +66,8 @@ def test_token_reaches_git_only_through_the_environment(monkeypatch, head_sha, c
         return real_run(command, **kwargs)
 
     monkeypatch.setattr(download_module.subprocess, "run", record)
-    with download_reviewed_repo(head_sha) as folder:
-        config = (folder / "config").read_text()
+    download_reviewed_repo(folder, head_sha)
+    config = (folder / "config").read_text()
 
     header = environments[-1]["GIT_CONFIG_VALUE_1"]
     assert header.startswith("AUTHORIZATION: basic ")

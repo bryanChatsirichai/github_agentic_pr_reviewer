@@ -66,7 +66,7 @@ When something was rejected, the overall rating can get milder, never worse. On 
 
 | Part | File | Job |
 |---|---|---|
-| Node (new) | `graph/nodes.py` · `run_critic_node` | Downloads the repo, builds the tools, runs the critic, updates the findings |
+| Node (new) | `graph/nodes.py` · `run_critic_node` | Builds the tools, runs the critic, updates the findings |
 | Critic (new) | `orchestrator/critic.py` | Asks the AI, and applies an answer to a finding |
 | Instructions (new) | `agents/reviewer_agents/prompts/critic.md` | Tells the AI how to check, and when it may reject |
 | Form (new) | `models/critic_verdict.py` | `finding_id`, `answer`, `reason` |
@@ -100,7 +100,7 @@ The end of the log shows what each agent used and what the critic answered:
 
 The critic has the same limits as the reviewer, counted separately: 20 rounds, 100 lookups and 60 minutes.
 
-It also downloads the repo a second time, only when there are new findings. Measured: 1.3 s for this repo, 18 s for `microsoft/vscode`.
+The critic reads the copy of the repo that `run_logic_reviewer` downloaded, so nothing is downloaded twice.
 
 ## When something fails
 
@@ -110,7 +110,7 @@ It also downloads the repo a second time, only when there are new findings. Meas
 | An AI call fails, or the form is unusable | Same |
 | The critic gives no answer for one finding, or no reason with it | That finding is shown as usual |
 
-The critic can never make a review fail. The downloaded folder is deleted in every case.
+The critic can never make a review fail. `run_review` in `orchestrator/main.py` deletes the downloaded folder when the run ends, also after an error.
 
 ## Not built: the loop
 
