@@ -51,8 +51,8 @@ class Critic:
     def check(self, context: PRContext, findings: list[Finding]) -> dict[str, CriticVerdict]:
         """Check ``findings`` in one conversation; return the verdicts by finding ID.
 
-        A finding without an answer is left out, so after any error the
-        result is empty. Never raises.
+        A finding without an answer and a reason is left out, so after any
+        error the result is empty. Never raises.
         """
         global _iterations
         _iterations += 1
@@ -74,7 +74,8 @@ class Critic:
             return {}
         # The PR text also lists earlier findings, which are not the critic's to change.
         asked = {f.id for f in findings}
-        verdicts = {v.finding_id: v for v in review.verdicts if v.finding_id in asked}
+        # No reason means no proof, which a rejection needs.
+        verdicts = {v.finding_id: v for v in review.verdicts if v.finding_id in asked and v.reason}
         _answers.update({i: v.answer for i, v in verdicts.items()})
         return verdicts
 

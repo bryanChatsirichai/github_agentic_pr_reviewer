@@ -117,6 +117,13 @@ def test_check_ignores_findings_it_was_not_asked_about() -> None:
     assert set(check(FakeChatModel(AIMessage("done"), form=form), "F002")) == {"F002"}
 
 
+def test_an_answer_without_a_reason_counts_as_no_answer() -> None:
+    # Otherwise a finding could be rejected without any proof.
+    form = review(verdict("rejected", " \n"), verdict("rejected", finding_id="F002"))
+    assert set(check(FakeChatModel(AIMessage("done"), form=form), "F001", "F002")) == {"F002"}
+    assert critic_totals() == (1, Counter({"no answer": 1, "rejected": 1}))
+
+
 @pytest.mark.parametrize(
     "llm",
     [

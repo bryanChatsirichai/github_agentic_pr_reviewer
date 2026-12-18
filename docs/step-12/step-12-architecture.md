@@ -108,7 +108,7 @@ It also downloads the repo a second time, only when there are new findings. Meas
 |---|---|
 | The download fails | The critic is skipped, findings are shown as usual |
 | An AI call fails, or the form is unusable | Same |
-| The critic gives no answer for one finding | That finding is shown as usual |
+| The critic gives no answer for one finding, or no reason with it | That finding is shown as usual |
 
 The critic can never make a review fail. The downloaded folder is deleted in every case.
 
