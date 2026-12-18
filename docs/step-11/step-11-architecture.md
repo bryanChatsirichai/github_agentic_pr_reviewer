@@ -76,7 +76,7 @@ These are a safety stop, set high for the prototype. Choose lower values in `age
 
 ## In the logs
 
-The first PR #17 run (11 changed files), in today's log format and shortened:
+The first PR #17 run (11 changed files), in the log format of Step 11 and shortened:
 
 ```text
 [node-6] run_logic_reviewer: start

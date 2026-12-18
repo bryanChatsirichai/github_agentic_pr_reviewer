@@ -1,6 +1,6 @@
 # Implementation Roadmap — Setup to Prototype
 
-> **Status:** Steps 0–11 done
+> **Status:** Steps 0–11 done; Step 12's critic built, live checks pending
 > **Companion to:** `agentic-pr-review-system-design.v1.md`
 > **Purpose:** Break the design into small, modular, verifiable steps. Each step is self-contained and can only depend on earlier steps. Finish a step → verify it → move on. No step requires hopping between unrelated parts of the codebase.
 
@@ -580,6 +580,8 @@ The reasons for these choices are in the system design, section 10.
 
 ### [ ] Step 12 — Critic (verification loop)
 
+**Status (2026-12-18):** the critic checks every new finding once. Built and covered by offline tests; not yet tried with a real model or PR. The loop is open. How it works, with a diagram: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
+
 **Goal:** Suspicious findings get challenged with evidence before reaching GitHub.
 
 **Depends on:** Step 11.
@@ -588,16 +590,26 @@ The reasons for these choices are in the system design, section 10.
 
 ```text
 agents/reviewer_agents/prompts/critic.md
+models/critic_verdict.py
+orchestrator/critic.py
+tests/orchestrator/test_critic.py
 ```
-(Plus a new node in `graph/nodes.py` and its loop edge in `graph/review_graph.py`. The critic needs the Step 11 download too, so it moves out of `run_logic_reviewer`.)
+(Plus the `run_critic` node between `dedupe_and_file_new_findings` and `post_summary_comment`, and the folded list in `orchestrator/comment.py`.)
 
 **Tasks:**
-1. Critic node: for each finding, decide `confirmed | uncertain | rejected` + evidence note, using tools.
-2. Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times.
-3. Graph edge: after critic, route `has_uncertain and iterations_left → review` else `→ judge`.
-4. Rejected findings are kept in memory with status `rejected` (audit trail, design section 6.3) but not posted.
+1. [x] Critic node: for each finding, decide `confirmed | uncertain | rejected` + reason, using tools.
+2. [ ] Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times. Decide after about 10 real reviews with findings, from how many were uncertain. It should share one download, and the reviewer's second answer must update the filed finding.
+3. [ ] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge` (`post_summary_comment` until Step 13). Until then, uncertain findings are posted with "Needs verification".
+4. [x] Rejected findings are kept in memory with status `rejected` (audit trail, design section 6.3), and listed only in a folded part of the comment (decided 2026-12-18, so readers can notice a wrong rejection).
 
-**Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) produces no GitHub comment but a `rejected` finding in memory with the evidence recorded.
+**Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) is listed only in the folded part of the comment, with the evidence, and stored as `rejected`.
+
+**Live checks (open):**
+
+- [ ] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
+- [ ] A second push to that PR does not report it again.
+- [ ] A planted real bug is still reported.
+- [ ] Rounds, lookups, tokens and the count of each answer recorded here.
 
 ---
 
@@ -612,7 +624,7 @@ agents/reviewer_agents/prompts/critic.md
 ```text
 agents/reviewer_agents/prompts/judge.md
 ```
-(Plus a judge node in `graph/nodes.py`, wired in `graph/review_graph.py` between the critic and `dedupe_and_file_new_findings`; Step 10 has no placeholder for it.)
+(Plus a judge node in `graph/nodes.py`, wired in `graph/review_graph.py` between `run_critic` and `post_summary_comment`; Step 10 has no placeholder for it.)
 
 **Tasks:**
 1. Judge node: takes confirmed + uncertain findings, outputs final per-finding verdict + adjusted confidence.

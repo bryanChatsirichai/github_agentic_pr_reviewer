@@ -118,6 +118,7 @@ One review makes several LLM calls, because the reviewer can look up code before
 - **Your cost will differ.** It depends on PR size, on how much the model looks up, and on how it counts tokens. Set a spending limit with your provider.
 - **Free tiers count calls, not reviews.** Four calls use up four requests of the daily limit.
 - **Re-checks add calls:** one per earlier finding in a changed file, and one per finding a developer explained.
+- **New findings add calls:** at least two, for the critic that checks them (Step 12). The PR #17 numbers are from before it existed.
 - **Caching:** repeated input costs a tenth of the normal price or less. OpenAI cached it automatically in our runs. Claude needs it switched on (`cache_control`), which this project does not do yet. Not checked for Google.
 
 ## Gateways: one key for many providers
