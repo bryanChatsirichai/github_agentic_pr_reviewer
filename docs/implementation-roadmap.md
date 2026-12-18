@@ -1,6 +1,6 @@
 # Implementation Roadmap — Setup to Prototype
 
-> **Status:** Steps 0–11 done; Step 12's critic built, live checks pending
+> **Status:** Steps 0–11 done; Step 12's critic built and run on a real PR, a live rejection still to be seen
 > **Companion to:** `agentic-pr-review-system-design.v1.md`
 > **Purpose:** Break the design into small, modular, verifiable steps. Each step is self-contained and can only depend on earlier steps. Finish a step → verify it → move on. No step requires hopping between unrelated parts of the codebase.
 
@@ -580,7 +580,7 @@ The reasons for these choices are in the system design, section 10.
 
 ### [ ] Step 12 — Critic (verification loop)
 
-**Status (2026-12-18):** the critic checks every new finding once. Built and covered by offline tests; not yet tried with a real model or PR. The loop is open. How it works, with a diagram: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
+**Status (2026-12-18):** the critic checks every new finding once. Built, covered by offline tests, and run with a real model on PR #21, where it confirmed a real bug. Not done yet: it has not rejected a finding on a real PR ("Done when"). The loop is open. How it works, with a diagram: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
 
 **Goal:** Suspicious findings get challenged with evidence before reaching GitHub.
 
@@ -604,12 +604,12 @@ tests/orchestrator/test_critic.py
 
 **Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) is listed only in the folded part of the comment, with the evidence, and stored as `rejected`.
 
-**Live checks (open):**
+**Live checks:**
 
 - [ ] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
 - [ ] A second push to that PR does not report it again.
-- [ ] A planted real bug is still reported.
-- [ ] Rounds, lookups, tokens and the count of each answer recorded here.
+- [x] **A real bug is still reported:** PR #21 at `08829cc` (2026-12-18). F001: the tests imported a function the PR had removed. The critic confirmed it after its own lookups, naming the import. Fixed in `ab80c3a`.
+- [x] **Numbers of that run** (16 files, `gpt-6-luna`, 62 s): reviewer 5 LLM calls, 4 rounds, 26 lookups, 171,710 input tokens; critic 4 LLM calls, 2 rounds, 7 lookups, 60,278 input tokens, 8 s. Answers: 1 confirmed.
 
 ---
 

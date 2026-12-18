@@ -1,6 +1,6 @@
 # Architecture after Step 12: a critic checks the findings
 
-> **Status (2026-12-18):** built, not yet tried with a real AI model or on a real PR. The example below is made up.
+> **Status (2026-12-18):** built, and run on a real PR (#21), where it confirmed a real bug. It has not yet rejected a finding on a real PR. The example below is made up.
 
 Before Step 12 every new finding went straight to the PR, so a false alarm reached the developer too. Now a second AI agent, the critic, checks each new finding against the code first.
 
