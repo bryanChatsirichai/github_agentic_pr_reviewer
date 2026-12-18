@@ -39,6 +39,13 @@ KNOWN_ISSUE_STATUSES = frozenset(
 )
 
 
+def cut_text(text: str, max_chars: int) -> str:
+    """Return ``text`` cut to ``max_chars``, ending in ``…`` when cut."""
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 1].rstrip() + "…"
+
+
 def finding_number(finding_id: str) -> int:
     """Return the numeric part of a finding ID: ``"F007"`` → ``7``."""
     return int(finding_id[1:])
@@ -121,8 +128,8 @@ class StoredFinding(BaseModel):
     explained_by: list[str] = Field(default_factory=list)
 
     #: Why the finding was dismissed, in one line: the explanation judge's
-    #: reason. Shown in the comment so other readers see why without the
-    #: CI log.
+    #: or the critic's reason. Shown in the comment so other readers see
+    #: why without the CI log.
     rejection_reason: str = Field(default="", max_length=MAX_REJECTION_REASON_CHARS)
 
     @model_validator(mode="after")

@@ -2,6 +2,8 @@
 
 import logging
 import os
+from collections import defaultdict
+from dataclasses import dataclass
 
 from langchain.chat_models import init_chat_model
 from langchain_core.callbacks import BaseCallbackHandler
@@ -14,32 +16,48 @@ logger = logging.getLogger("pr-reviewer.llm")
 #: Same names in .env and in the GitHub workflows. See docs/llm-providers.md.
 _SETTINGS = ("LLM_API_KEY", "LLM_MODEL", "LLM_PROVIDER_OR_URL")
 
-__all__ = ["get_llm", "llm_call_count", "log_usage", "resolve_model"]
+__all__ = [
+    "AgentTotals",
+    "agent_totals",
+    "get_llm",
+    "llm_call_count",
+    "log_usage",
+    "resolve_model",
+]
+
+
+@dataclass
+class AgentTotals:
+    """What one agent used so far, for the run summary."""
+
+    llm_calls: int = 0
+    #: Replies that asked for lookups; one reply can ask for several.
+    lookup_rounds: int = 0
+    lookups: int = 0
+
+
+#: By agent name, for this process (one review run), in order of first use.
+agent_totals: defaultdict[str, AgentTotals] = defaultdict(AgentTotals)
 
 
 class _CallCounter(BaseCallbackHandler):
-    """Counts chat model requests, retries and failed requests included.
+    """Counts one agent's chat model requests, retries and failed requests included.
 
     ``on_chat_model_start`` fires before the request is sent, once per
     ``invoke`` — also through ``with_structured_output``, which calls the
     same model underneath.
     """
 
-    def __init__(self) -> None:
-        self.calls = 0
+    def __init__(self, agent: str) -> None:
+        self.agent = agent
 
     def on_chat_model_start(self, serialized, messages, **kwargs) -> None:
-        self.calls += 1
-
-
-#: Shared by every model ``get_llm`` builds, so one process (one review
-#: run) gets one total across all agents.
-_counter = _CallCounter()
+        agent_totals[self.agent].llm_calls += 1
 
 
 def llm_call_count() -> int:
     """Number of LLM requests made so far by models from ``get_llm``."""
-    return _counter.calls
+    return sum(totals.llm_calls for totals in agent_totals.values())
 
 
 def log_usage(reply: AIMessage) -> int:
@@ -85,8 +103,8 @@ def resolve_model() -> tuple[str, str]:
     return provider_or_url, settings["LLM_MODEL"]
 
 
-def get_llm() -> BaseChatModel:
-    """Build the chat model from the LLM settings.
+def get_llm(agent: str = "other") -> BaseChatModel:
+    """Build the chat model from the LLM settings. Its calls count for ``agent``.
 
     A provider name goes to LangChain, which needs that provider's package
     installed. An address gets the OpenAI client, pointed at that address.
@@ -99,7 +117,7 @@ def get_llm() -> BaseChatModel:
         target = {"model_provider": provider_or_url}
     try:
         return init_chat_model(
-            model, api_key=_read_settings()["LLM_API_KEY"], callbacks=[_counter], **target
+            model, api_key=_read_settings()["LLM_API_KEY"], callbacks=[_CallCounter(agent)], **target
         )
     except (ValueError, ImportError):
         # `from None`: LangChain's message can contain the end of the API key.

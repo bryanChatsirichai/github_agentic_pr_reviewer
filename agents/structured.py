@@ -1,17 +1,20 @@
 """One structured LLM question, retried once — shared by single-answer agents.
 
-The re-check agent and the explanation judge each ask one question and
-expect one small JSON object back. The reviewer keeps its own loop
+The re-check agent, the explanation judge and the critic each expect one
+small JSON object back. The reviewer keeps its own loop
 (``agents/reviewer_agents/factory.py``) because it also repairs raw text.
 """
 
 import logging
+from collections.abc import Sequence
 from typing import TypeVar
 
 from langchain_core.exceptions import ModelError
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from pydantic import BaseModel
+
+from agents.llm import log_usage
 
 logger = logging.getLogger("pr-reviewer.structured")
 
@@ -21,7 +24,7 @@ T = TypeVar("T", bound=BaseModel)
 
 
 def ask_structured(
-    llm: BaseChatModel, system_prompt: str, user_message: str, schema: type[T]
+    llm: BaseChatModel, messages: Sequence[BaseMessage], schema: type[T]
 ) -> T | None:
     """Ask once for a ``schema`` object; None when no usable answer came back.
 
@@ -35,7 +38,6 @@ def ask_structured(
     a malformed reply. Errors a provider package does not map to
     ``ModelError`` still raise.
     """
-    messages = [SystemMessage(system_prompt), HumanMessage(user_message)]
     try:
         answer, error = _invoke(llm, messages, schema)
         if answer is None:
@@ -44,7 +46,7 @@ def ask_structured(
                 f"{', '.join(schema.model_fields)}: {error}. Respond again with "
                 f"ONLY the JSON object."
             )
-            answer, error = _invoke(llm, messages + [retry], schema)
+            answer, error = _invoke(llm, [*messages, retry], schema)
     except ModelError as exc:
         logger.warning(
             "%s not answered — provider error %s: %s", schema.__name__, type(exc).__name__, exc
@@ -56,10 +58,11 @@ def ask_structured(
 
 
 def _invoke(
-    llm: BaseChatModel, messages: list[BaseMessage], schema: type[T]
+    llm: BaseChatModel, messages: Sequence[BaseMessage], schema: type[T]
 ) -> tuple[T | None, str]:
     """One structured LLM call. Returns ``(answer, "")`` or ``(None, error)``."""
     output = llm.with_structured_output(schema, include_raw=True).invoke(messages)
+    log_usage(output["raw"])
     if output["parsed"] is not None:
         return output["parsed"], ""
     return None, str(output["parsing_error"] or "no structured output")

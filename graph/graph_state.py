@@ -32,5 +32,6 @@ class ReviewGraphState(BaseModel):
     #: Files holding a finding the re-check got no answer for.
     recheck_unanswered_files: set[str] = Field(default_factory=set)
     #: The reviewer's result; after ``dedupe_and_file_new_findings``, only the
-    #: new findings, with their stored IDs and lines.
+    #: new findings, with their stored IDs and lines; after ``run_critic``,
+    #: without the rejected ones.
     review_result: ReviewResult | None = None

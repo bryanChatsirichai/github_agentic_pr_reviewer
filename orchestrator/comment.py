@@ -78,6 +78,26 @@ def render_comment(context: PRContext, result: ReviewResult) -> str:
     return "\n".join(lines).rstrip()
 
 
+def render_dismissed(findings: list[StoredFinding]) -> str:
+    """Render the findings the critic rejected in this review as a folded
+    list, to append to ``render_comment``'s body; "" when there are none.
+
+    Shown so that a reader can notice a wrong rejection.
+    """
+    if not findings:
+        return ""
+    count = "1 possible issue was" if len(findings) == 1 else f"{len(findings)} possible issues were"
+    listed = "\n".join(
+        f"- **{f.id}** `{f.file}:{f.line}` — {_escape_markdown(_one_line(f.title))}\n"
+        f"  - Why: {_escape_markdown(_one_line(f.rejection_reason))}"
+        for f in findings
+    )
+    return (
+        f"\n\n<details>\n<summary>{count} checked and dismissed</summary>\n\n"
+        f"{listed}\n\n</details>"
+    )
+
+
 def _previous_section(findings: list[StoredFinding], inline_limit: int = 10) -> str:
     """One line per previous finding, collapsed once the list gets long.
 
@@ -138,8 +158,8 @@ _MARKDOWN_SPECIAL = re.compile(r"([\\`*_{}\[\]()<>#+!|~])")
 def _escape_markdown(text: str) -> str:
     """Backslash-escape Markdown and HTML syntax so ``text`` renders literally.
 
-    For text that came from a developer's reply via the judge: it must not
-    add links, images, HTML or formatting to the bot's comment.
+    For text an LLM wrote about a developer's reply or the PR's code: it must
+    not add links, images, HTML or formatting to the bot's comment.
     """
     return _MARKDOWN_SPECIAL.sub(r"\\\1", text)
 

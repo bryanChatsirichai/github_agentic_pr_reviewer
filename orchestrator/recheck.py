@@ -26,6 +26,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from agents.llm import get_llm
 from agents.reviewer_agents.factory import PROMPTS_DIR
@@ -179,13 +180,14 @@ class Rechecker:
         Retries once (``ask_structured``). Unlike the reviewer, a second
         failure does not fail the run: the finding just keeps its status.
         """
-        return ask_structured(self.llm, self.system_prompt, user_message, RecheckVerdict)
+        messages = [SystemMessage(self.system_prompt), HumanMessage(user_message)]
+        return ask_structured(self.llm, messages, RecheckVerdict)
 
 
 def build_rechecker() -> Rechecker:
     """Build the re-check agent from ``prompts/recheck.md`` + ``get_llm()``."""
     prompt = (PROMPTS_DIR / "recheck.md").read_text(encoding="utf-8").strip()
-    return Rechecker(system_prompt=prompt, llm=get_llm())
+    return Rechecker(system_prompt=prompt, llm=get_llm("re-check"))
 
 
 def recheck_findings(
