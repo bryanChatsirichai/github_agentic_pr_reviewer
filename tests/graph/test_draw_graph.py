@@ -12,6 +12,7 @@ NODES = [
     "check_developer_explanations",
     "run_logic_reviewer",
     "dedupe_and_file_new_findings",
+    "run_critic",
     "post_summary_comment",
     "sync_inline_threads",
 ]

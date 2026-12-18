@@ -9,7 +9,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import ToolException, tool
 
 from agents import tool_loop
-from agents.tool_loop import look_up_code, lookup_totals
+from agents.llm import AgentTotals, agent_totals
+from agents.tool_loop import look_up_code
 from tests.helpers import ScriptedToolModel, lookup_request
 
 QUESTION = [HumanMessage("the diff")]
@@ -26,9 +27,14 @@ def search(text: str) -> str:
 search.handle_tool_error = True
 
 
+@pytest.fixture(autouse=True)
+def no_totals_yet() -> None:
+    agent_totals.pop("toy agent", None)
+
+
 def run(*replies):
     model = ScriptedToolModel(*replies)
-    conversation, reply = look_up_code(model, QUESTION, [search])
+    conversation, reply = look_up_code(model, QUESTION, [search], "toy agent")
     return model, conversation, reply
 
 
@@ -84,10 +90,9 @@ def test_stops_at_the_lookup_limit_and_still_answers_every_request(monkeypatch) 
 def test_refused_lookups_are_not_counted(monkeypatch, caplog) -> None:
     caplog.set_level(logging.INFO)
     monkeypatch.setattr(tool_loop, "MAX_LOOKUPS", 2)
-    _, before = lookup_totals()
     run(lookup_request("a", "b", "c"))
 
-    assert lookup_totals()[1] - before == 2
+    assert agent_totals["toy agent"].lookups == 2
     assert "1 round(s), 2 lookup(s)" in caplog.text
 
 
@@ -118,10 +123,8 @@ def test_the_summary_line_counts_rounds_and_lookups(caplog) -> None:
 
 
 def test_totals_add_up_over_the_run_even_when_the_provider_fails() -> None:
-    rounds, lookups = lookup_totals()
-
     run(lookup_request("a", "b"), AIMessage("done"))
     with pytest.raises(ModelRateLimitError):
         run(lookup_request("c"), ModelRateLimitError("slow down"))
 
-    assert lookup_totals() == (rounds + 2, lookups + 3)
+    assert agent_totals["toy agent"] == AgentTotals(lookup_rounds=2, lookups=3)

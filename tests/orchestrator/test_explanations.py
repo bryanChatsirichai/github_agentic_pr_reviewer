@@ -292,7 +292,7 @@ def test_judge_gives_no_answer_on_a_provider_error() -> None:
 
 def test_build_explanation_judge_loads_the_prompt(monkeypatch) -> None:
     fake = FakeChatModel()
-    monkeypatch.setattr("orchestrator.explanations.get_llm", lambda: fake)
+    monkeypatch.setattr("orchestrator.explanations.get_llm", lambda agent: fake)
 
     judge = build_explanation_judge()
 

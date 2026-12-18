@@ -4,6 +4,7 @@ GitHub and the LLM are replaced by stubs via monkeypatch. Posting is stubbed
 at ``clients.github`` so the real ``save_memory`` still appends the state.
 """
 
+from collections import Counter
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,14 +17,16 @@ from langchain_core.exceptions import ModelRateLimitError
 import clients.github as github_client
 import graph.nodes as nodes_module
 import orchestrator.main as main_module
+from agents.llm import AgentTotals
 from agents.reviewer_agents.parser import FindingParseError
+from models.critic_verdict import CriticVerdict
 from models.explanation_verdict import ExplanationVerdict
-from models.finding import FindingStatus
+from models.finding import FindingStatus, Severity
 from models.recheck_verdict import RecheckVerdict
 from models.review_result import ReviewResult
 from models.review_state import ReviewState
 from orchestrator.main import main, parse_args
-from orchestrator.memory import StateTooLargeError, parse_state_block
+from orchestrator.memory import STATE_BLOCK_PREFIX, StateTooLargeError, parse_state_block
 from orchestrator.recheck import skip_unchanged
 from orchestrator.threads import finding_marker
 from tests.helpers import (
@@ -442,16 +445,30 @@ def test_main_logs_when_each_node_starts_and_finishes(stub_review, caplog) -> No
         "[node-2] build_pr_context: start",
         "[node-2] build_pr_context: done",
     ]
-    assert len(lines) == 18
-    assert lines[-1] == "[node-9] sync_inline_threads: done"
+    assert len(lines) == 20
+    assert lines[-1] == "[node-10] sync_inline_threads: done"
+
+
+def stub_totals(monkeypatch, agents, iterations=0, **answers) -> None:
+    monkeypatch.setattr(main_module.llm, "agent_totals", agents)
+    monkeypatch.setattr(main_module, "critic_totals", lambda: (iterations, Counter(answers)))
+
+
+def summary_lines(caplog) -> list[str]:
+    lines = [r.getMessage() for r in caplog.records]
+    return [line.removeprefix("[summary] ") for line in lines if line.startswith("[summary]")]
 
 
 @pytest.mark.parametrize("provider_fails, tag", [(False, "[done]"), (True, "[failed]")])
 def test_main_ends_with_the_totals_of_the_run(
     monkeypatch, stub_review, caplog, provider_fails, tag
 ) -> None:
-    monkeypatch.setattr(main_module.llm, "llm_call_count", lambda: 4)
-    monkeypatch.setattr(main_module, "lookup_totals", lambda: (3, 12))
+    agents = {
+        "re-check": AgentTotals(llm_calls=1),
+        "logic-reviewer": AgentTotals(llm_calls=4, lookup_rounds=3, lookups=12),
+        "critic": AgentTotals(llm_calls=3, lookup_rounds=1, lookups=2),
+    }
+    stub_totals(monkeypatch, agents, 1, confirmed=1, uncertain=1)
     if provider_fails:
         def fail(ctx):
             raise ModelRateLimitError("slow down")
@@ -462,9 +479,36 @@ def test_main_ends_with_the_totals_of_the_run(
 
     main(["--pr", "42", "--event", "opened"])
 
+    assert summary_lines(caplog) == [
+        "re-check: 1 LLM call",
+        "logic-reviewer: 4 LLM calls (3 lookup rounds, 12 lookups)",
+        "critic: 3 LLM calls (1 lookup round, 2 lookups), 1 iteration",
+        "critic result: 2 findings checked: 1 confirmed, 0 rejected, 1 uncertain",
+    ]
     last = caplog.records[-1].getMessage()
     assert last.startswith(tag)
-    assert "4 LLM call(s), 3 round(s), 12 lookup(s)" in last
+    assert "8 LLM calls in total" in last
+
+
+def test_main_summary_counts_findings_without_an_answer(monkeypatch, stub_review, caplog) -> None:
+    stub_totals(monkeypatch, {}, 1, **{"no answer": 1})
+    main(["--pr", "42", "--event", "opened"])
+    assert summary_lines(caplog) == [
+        "critic result: 1 finding checked: 0 confirmed, 0 rejected, 0 uncertain, 1 no answer"
+    ]
+
+
+@pytest.mark.parametrize(
+    "findings, reason",
+    [([], "no new findings"), ([make_finding()], "no downloaded code to check against")],
+)
+def test_main_summary_says_why_the_critic_was_skipped(
+    monkeypatch, stub_review, caplog, findings, reason
+) -> None:
+    stub_totals(monkeypatch, {})
+    stub_critic(monkeypatch, findings, {}, downloaded=False)
+    main(["--pr", "42", "--event", "opened"])
+    assert summary_lines(caplog) == [f"critic: skipped, {reason}"]
 
 
 def test_main_logs_no_done_line_for_the_node_that_failed(
@@ -887,3 +931,124 @@ def test_main_keeps_the_reply_when_the_token_cannot_resolve(monkeypatch, stub_re
 
     assert [n for n, _, _ in stub_review["thread_calls"]] == ["reply"]
     assert "F001 replied, but the thread could not be resolved" in caplog.text
+
+# --- the critic ------------------------------------------------------------
+
+
+def stub_critic(monkeypatch, findings, answers, *, rating="comment", downloaded=True) -> list:
+    """Let the reviewer report ``findings`` and the critic give ``answers`` by
+    finding ID. Returns the IDs of each critic call."""
+    asked = []
+
+    def check(context, new_findings):
+        asked.append([f.id for f in new_findings])
+        return {
+            i: CriticVerdict(finding_id=i, answer=answer, reason=f"why {i}")
+            for i, answer in answers.items()
+        }
+
+    folder = Path("my-app") if downloaded else None
+    monkeypatch.setattr(nodes_module, "download_reviewed_repo", lambda sha: nullcontext(folder))
+    monkeypatch.setattr(nodes_module, "build_critic", lambda tools: SimpleNamespace(check=check))
+    monkeypatch.setattr(
+        nodes_module,
+        "build_reviewer",
+        lambda name, tools: SimpleNamespace(
+            review=lambda ctx: ReviewResult(overall_rating=rating, findings=findings)
+        ),
+    )
+    return asked
+
+
+def visible(posted) -> str:
+    """The posted comment without the hidden state block."""
+    return posted["body"].split(STATE_BLOCK_PREFIX)[0]
+
+
+def test_main_applies_the_critics_answers(monkeypatch, stub_review, caplog) -> None:
+    findings = [
+        make_finding(title="Crashes if user is None", line=2),
+        make_finding(title="Divides by zero", line=9),
+        make_finding(title="May send twice", line=16),
+    ]
+    answers = {"F001": "confirmed", "F002": "rejected", "F003": "uncertain"}
+    asked = stub_critic(monkeypatch, findings, answers)
+    files = [{"filename": "src/cli.py", "sha": "b", "patch": "@@ -0,0 +1,20 @@"}]
+    monkeypatch.setattr(
+        nodes_module, "build_context", lambda pr, state: make_context(changed_files=files)
+    )
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    assert asked == [["F001", "F002", "F003"]]
+    assert "[status] F002 open → rejected (critic)" in caplog.text
+    shown, folded = visible(stub_review).split("<details>")
+    assert "### F001" in shown and "### F003" in shown and "F002" not in shown
+    assert shown.count("Needs verification") == 1
+    assert "⚠️ **Needs verification:** why F003" in shown.split("### F003")[1]
+    assert "**F002**" in folded and "why F002" in folded
+    saved = parse_state_block(stub_review["body"]).findings
+    assert [(f.status, f.rejected_by) for f in saved] == [
+        (FindingStatus.OPEN, None),
+        (FindingStatus.REJECTED, "critic"),
+        (FindingStatus.OPEN, None),
+    ]
+    [(_, post_args, _)] = stub_review["thread_calls"]
+    threads = post_args[-1]
+    assert [t["line"] for t in threads] == [2, 16]
+    assert "Needs verification" in threads[1]["body"]
+
+
+def test_main_approves_when_the_critic_rejected_everything(monkeypatch, stub_review) -> None:
+    finding = make_finding(severity=Severity.HIGH)
+    stub_critic(monkeypatch, [finding], {"F001": "rejected"}, rating="request_changes")
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    assert "**Overall: approve**" in visible(stub_review)
+    assert "No issues found. 🎉" in visible(stub_review)
+    assert "1 possible issue was checked and dismissed" in visible(stub_review)
+
+
+def test_main_is_never_rated_worse_because_of_a_rejection(monkeypatch, stub_review) -> None:
+    findings = [
+        make_finding(title="Crashes if user is None", line=2, severity=Severity.HIGH),
+        make_finding(title="Divides by zero", line=9),
+    ]
+    stub_critic(monkeypatch, findings, {"F002": "rejected"}, rating="comment")
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    assert "**Overall: comment**" in visible(stub_review)
+
+
+def test_main_does_not_report_a_rejected_finding_again(monkeypatch, stub_review) -> None:
+    rejected = make_stored_finding(status=FindingStatus.REJECTED, rejected_by="critic")
+    state = make_review_state(reviewed_sha="oldsha0001", findings=[rejected])
+    monkeypatch.setattr(nodes_module, "load_memory", lambda pr: state)
+    monkeypatch.setattr(
+        nodes_module,
+        "build_context",
+        lambda pr, state: make_context(previous_findings=state.findings),
+    )
+    asked = stub_critic(monkeypatch, [make_finding()], {})
+
+    assert main(["--pr", "42", "--event", "synchronize"]) == 0
+
+    assert asked == []
+    assert visible(stub_review).count("F001") == 1
+    assert "dismissed (critic)" in visible(stub_review)
+    assert "checked and dismissed" not in visible(stub_review)
+
+
+@pytest.mark.parametrize("downloaded, calls", [(False, []), (True, [["F001"]])])
+def test_main_shows_findings_as_usual_without_the_critics_answer(
+    monkeypatch, stub_review, downloaded, calls
+) -> None:
+    asked = stub_critic(monkeypatch, [make_finding()], {}, downloaded=downloaded)
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    assert asked == calls
+    assert "### F001 — Missing input validation" in visible(stub_review)
+    assert parse_state_block(stub_review["body"]).findings[0].status is FindingStatus.OPEN

@@ -5,7 +5,7 @@ import pytest
 from models.context_summary import ContextSummary
 from models.finding import FindingStatus, Severity
 from models.review_result import ReviewResult
-from orchestrator.comment import render_comment
+from orchestrator.comment import render_comment, render_dismissed
 from tests.helpers import make_context, make_finding, make_stored_finding
 
 def test_render_comment_lists_findings() -> None:
@@ -139,6 +139,23 @@ def test_render_comment_says_who_dismissed_a_finding_and_why() -> None:
     # Logins in code spans (no @ notification, no backtick break-out);
     # the reason collapsed to one line and escaped so it cannot start a heading.
     assert r"  - explained by `alice`, `bob`: Caller \#\# checks it" in body
+
+
+def test_render_dismissed_folds_the_list_and_escapes_the_reason() -> None:
+    finding = make_stored_finding(
+        status=FindingStatus.REJECTED,
+        rejected_by="critic",
+        rejection_reason="line 10 blocks it </details> **x**",
+    )
+
+    folded = render_dismissed([finding])
+
+    assert "<summary>1 possible issue was checked and dismissed</summary>" in folded
+    assert "- **F001** `src/cli.py:12` — Missing input validation" in folded
+    assert r"  - Why: line 10 blocks it \</details\> \*\*x\*\*" in folded
+    assert folded.count("</details>") == 1
+    assert "2 possible issues were checked and dismissed" in render_dismissed([finding] * 2)
+    assert render_dismissed([]) == ""
 
 
 def test_render_comment_handles_a_dismissal_saved_without_who_or_why() -> None:

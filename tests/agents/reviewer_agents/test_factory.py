@@ -65,7 +65,7 @@ def make_reviewer(*replies, parsing_error: Exception | None = None) -> Reviewer:
 
 def test_build_reviewer_loads_prompt_file(monkeypatch) -> None:
     fake = FakeChatModel()
-    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", lambda: fake)
+    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", lambda agent: fake)
 
     reviewer = build_reviewer("logic-reviewer")
 
@@ -74,14 +74,14 @@ def test_build_reviewer_loads_prompt_file(monkeypatch) -> None:
 
 
 def test_build_reviewer_unknown_name_raises(monkeypatch) -> None:
-    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", FakeChatModel)
+    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", lambda agent: FakeChatModel())
     with pytest.raises(FileNotFoundError):
         build_reviewer("does-not-exist")
 
 
 def test_logic_reviewer_prompt_pins_json_contract(monkeypatch) -> None:
     # The parser relies on this exact output shape, so the prompt must ask for it.
-    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", FakeChatModel)
+    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", lambda agent: FakeChatModel())
     prompt = build_reviewer("logic-reviewer").system_prompt
 
     assert "ONLY a JSON object" in prompt
@@ -238,7 +238,7 @@ def test_render_pr_context_numbers_the_diff() -> None:
 
 
 def test_logic_reviewer_prompt_forbids_re_reporting(monkeypatch) -> None:
-    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", FakeChatModel)
+    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", lambda agent: FakeChatModel())
     prompt = build_reviewer("logic-reviewer").system_prompt
 
     assert "## Previous findings" in prompt
@@ -326,7 +326,7 @@ def make_reviewer_with_tools(lookup_replies: list, *structured_replies) -> Revie
 
 
 def test_build_reviewer_binds_the_tools(monkeypatch) -> None:
-    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", FakeChatModel)
+    monkeypatch.setattr("agents.reviewer_agents.factory.get_llm", lambda agent: FakeChatModel())
     assert build_reviewer("logic-reviewer", [search]).tools == [search]
 
 
