@@ -12,6 +12,7 @@ graph TD;
 	check_developer_explanations(check_developer_explanations)
 	run_logic_reviewer(run_logic_reviewer)
 	dedupe_and_file_new_findings(dedupe_and_file_new_findings)
+	run_critic(run_critic)
 	post_summary_comment(post_summary_comment)
 	sync_inline_threads(sync_inline_threads)
 	__end__([<p>__end__</p>]):::last
@@ -19,11 +20,12 @@ graph TD;
 	build_pr_context -.-> __end__;
 	build_pr_context -.-> read_review_threads;
 	check_developer_explanations --> run_logic_reviewer;
-	dedupe_and_file_new_findings --> post_summary_comment;
+	dedupe_and_file_new_findings --> run_critic;
 	load_review_state --> build_pr_context;
 	post_summary_comment --> sync_inline_threads;
 	read_review_threads --> recheck_previous_findings;
 	recheck_previous_findings --> check_developer_explanations;
+	run_critic --> post_summary_comment;
 	run_logic_reviewer --> dedupe_and_file_new_findings;
 	sync_inline_threads --> __end__;
 	classDef default fill:#f2f0ff,line-height:1.2

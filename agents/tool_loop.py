@@ -9,11 +9,11 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
-from agents.llm import log_usage
+from agents.llm import agent_totals, log_usage
 
 flow = logging.getLogger("pr-reviewer.flow")
 
-__all__ = ["look_up_code", "lookup_totals"]
+__all__ = ["look_up_code"]
 
 # A safety stop for a model that never stops asking, set high on purpose:
 # lower them once the [tool] summary lines show what real PRs need.
@@ -21,21 +21,14 @@ MAX_ROUNDS = 20
 MAX_LOOKUPS = 100
 MAX_SECONDS = 60 * 60
 
-#: Rounds and lookups of every loop in this process (one review run).
-_totals = {"rounds": 0, "lookups": 0}
-
-
-def lookup_totals() -> tuple[int, int]:
-    """Rounds and lookups made so far, across all agents."""
-    return _totals["rounds"], _totals["lookups"]
-
 
 def look_up_code(
-    llm: BaseChatModel, messages: Sequence[BaseMessage], tools: Sequence[BaseTool]
+    llm: BaseChatModel, messages: Sequence[BaseMessage], tools: Sequence[BaseTool], agent: str
 ) -> tuple[list[BaseMessage], AIMessage | None]:
     """Run the model's lookups until it stops asking or reaches a limit.
 
     A round is one model reply, which may ask for several lookups at once.
+    Rounds and lookups count for ``agent``.
     Returns the conversation including every lookup, and the model's first
     reply without one (not part of the conversation), or None at a limit.
     Provider errors propagate.
@@ -58,14 +51,14 @@ def look_up_code(
             break
         rounds += 1
         # Counted as they happen, so a provider error later on keeps them.
-        _totals["rounds"] += 1
+        agent_totals[agent].lookup_rounds += 1
         conversation.append(reply)
         # Providers reject a conversation where a request has no result, so
         # those over the limit are answered too.
         for call in reply.tool_calls:
             if lookups < MAX_LOOKUPS:
                 lookups += 1
-                _totals["lookups"] += 1
+                agent_totals[agent].lookups += 1
                 result = _run_tool(call, tools_by_name)
             else:
                 result = ToolMessage("lookup limit reached", tool_call_id=call["id"])

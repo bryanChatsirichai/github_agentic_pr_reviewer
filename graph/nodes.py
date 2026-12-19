@@ -22,10 +22,12 @@ from clients.github import (
 )
 from graph.graph_state import ReviewGraphState
 from models.pr_context import PRContext
+from models.review_result import RATINGS, derived_rating
 from models.review_state import ReviewState
 from models.stored_finding import StoredFinding
-from orchestrator.comment import render_comment
+from orchestrator.comment import render_comment, render_dismissed
 from orchestrator.context_builder import build_context
+from orchestrator.critic import add_doubt, apply_verdict, build_critic
 from orchestrator.explanations import (
     EXPLAINABLE_STATUSES,
     apply_explanations,
@@ -193,26 +195,28 @@ def check_developer_explanations_node(graph_state: ReviewGraphState) -> dict:
 
 def run_logic_reviewer_node(graph_state: ReviewGraphState) -> dict:
     """Ask the logic reviewer for new issues in the diff. It can look up
-    other code of the repo at the head commit, if that could be downloaded."""
-    pr_context = graph_state.pr_context
+    other code of the repo at the head commit, if that could be downloaded.
+    The critic uses the same download."""
+    pr_context, repo_folder = graph_state.pr_context, graph_state.repo_folder
     reviewer_name = "logic-reviewer"
-    with download_reviewed_repo(pr_context.head_sha) as repo_folder:
-        tools = build_repo_tools(repo_folder, pr_context.head_sha) if repo_folder else []
-        reviewer_agent = build_reviewer(reviewer_name, tools)
-        flow.info(
-            "[agent] calling reviewer_agent (%s) on the %s diff, %d chars, %d tool(s)",
-            reviewer_name,
-            pr_context.diff_mode,
-            len(pr_context.diff),
-            len(tools),
-        )
-        review_result = reviewer_agent.review(pr_context)
+    if not download_reviewed_repo(repo_folder, pr_context.head_sha):
+        repo_folder = None
+    tools = build_repo_tools(repo_folder, pr_context.head_sha) if repo_folder else []
+    reviewer_agent = build_reviewer(reviewer_name, tools)
+    flow.info(
+        "[agent] calling reviewer_agent (%s) on the %s diff, %d chars, %d tool(s)",
+        reviewer_name,
+        pr_context.diff_mode,
+        len(pr_context.diff),
+        len(tools),
+    )
+    review_result = reviewer_agent.review(pr_context)
     flow.info(
         "[review] %d finding(s), rating=%s",
         len(review_result.findings),
         review_result.overall_rating,
     )
-    return {"review_result": review_result}
+    return {"review_result": review_result, "repo_folder": repo_folder}
 
 
 def dedupe_and_file_new_findings_node(graph_state: ReviewGraphState) -> dict:
@@ -257,6 +261,54 @@ def dedupe_and_file_new_findings_node(graph_state: ReviewGraphState) -> dict:
     }
 
 
+def run_critic_node(graph_state: ReviewGraphState) -> dict:
+    """Let the critic check the new findings against the code before they are
+    posted. Without its answer, a finding is shown as the reviewer reported it."""
+    pr_context, review_result = graph_state.pr_context, graph_state.review_result
+    new_findings = review_result.findings
+    if not new_findings:
+        flow.info("[agent] critic not called — no new finding")
+        return {}
+    if graph_state.repo_folder is None:
+        flow.warning("[critic] not called — no downloaded code to check against")
+        return {}
+
+    critic = build_critic(build_repo_tools(graph_state.repo_folder, pr_context.head_sha))
+    flow.info("[agent] calling critic for %d finding(s)", len(new_findings))
+    verdicts = critic.check(pr_context, new_findings)
+
+    shown = []
+    for finding in new_findings:
+        verdict = verdicts.get(finding.id)
+        if verdict is None:
+            flow.info("[critic] %s no answer — shown as usual", finding.id)
+        else:
+            flow.info("[critic] %s %s — %s", finding.id, verdict.answer, verdict.reason)
+            if verdict.answer == "rejected":
+                flow.info("[status] %s open → rejected (critic)", finding.id)
+                continue
+            if verdict.answer == "uncertain":
+                description = add_doubt(finding.description, verdict.reason)
+                finding = finding.model_copy(update={"description": description})
+        shown.append(finding)
+
+    update = {"findings": shown}
+    if len(shown) < len(new_findings):
+        # The reviewer's rating also covered the findings that are gone. The
+        # milder of the two, so that a rejection never makes the rating worse.
+        update["overall_rating"] = min(
+            review_result.overall_rating, derived_rating(shown), key=RATINGS.index
+        )
+    review_state = graph_state.review_state
+    stored = [
+        apply_verdict(f, verdicts[f.id]) if f.id in verdicts else f for f in review_state.findings
+    ]
+    return {
+        "review_state": review_state.model_copy(update={"findings": stored}),
+        "review_result": review_result.model_copy(update=update),
+    }
+
+
 def post_summary_comment_node(graph_state: ReviewGraphState) -> dict:
     """Post the summary comment. Posting is saving: the comment carries the
     review state block, so a failed post records nothing and the next run
@@ -265,7 +317,13 @@ def post_summary_comment_node(graph_state: ReviewGraphState) -> dict:
     review_state = _record_reviewed_code(
         graph_state.review_state, pr_context, graph_state.recheck_unanswered_files
     )
-    save_memory(graph_state.pr_number, render_comment(pr_context, review_result), review_state)
+    # Earlier rejections are already listed under "Previous findings".
+    previous_ids = {f.id for f in pr_context.previous_findings}
+    dismissed = [
+        f for f in review_state.findings if f.rejected_by == "critic" and f.id not in previous_ids
+    ]
+    comment = render_comment(pr_context, review_result) + render_dismissed(dismissed)
+    save_memory(graph_state.pr_number, comment, review_state)
     flow.info(
         "[exit] review posted at %s — %d new finding(s), %d in state",
         pr_context.head_sha[:10],

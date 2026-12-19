@@ -84,7 +84,7 @@ class Reviewer:
         for a lookup. The second is skipped when the model already replied
         with a complete review.
         """
-        conversation, reply = look_up_code(self.llm, messages, self.tools)
+        conversation, reply = look_up_code(self.llm, messages, self.tools, self.name)
         result = parse_complete_review(reply.content) if reply else None
         return result or self._ask_for_review(conversation)
 
@@ -152,7 +152,7 @@ def build_reviewer(name: str, tools: Sequence[BaseTool] = ()) -> Reviewer:
     return Reviewer(
         name=name,
         system_prompt=prompt_path.read_text().strip(),
-        llm=get_llm(),
+        llm=get_llm(name),
         tools=tools,
     )
 

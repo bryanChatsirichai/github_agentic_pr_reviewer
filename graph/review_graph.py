@@ -18,6 +18,7 @@ recheck_previous_findings     ``[skip-check]`` ``[recheck]`` ``[status]``
 check_developer_explanations  ``[explain]`` ``[status]``
 run_logic_reviewer            ``[download]`` ``[tool]`` ``[review]``
 dedupe_and_file_new_findings  ``[dedupe]`` ``[file]``
+run_critic                    ``[tool]`` ``[critic]`` ``[status]``
 post_summary_comment          ``[post]`` ``[exit]``
 sync_inline_threads           ``[threads]``
 ============================  ==========================================
@@ -35,7 +36,7 @@ posted review:
   (e.g. "Re-run job"), or the new commits touch no file still in the PR.
   The graph ends after ``build_pr_context``: no agent runs, nothing is posted.
 - **New code, no previous finding in a changed file**: first review, or the
-  edits are elsewhere. Only the reviewer agent runs. Findings in untouched
+  edits are elsewhere. The re-check agent does not run. Findings in untouched
   files keep their status; findings in deleted files are resolved without
   an LLM.
 - **New code touching a file with a previous finding**: the re-check agent
@@ -46,6 +47,9 @@ the PR author or a collaborator explained since the last review
 ("F003: false positive because …"); an accepted explanation dismisses it.
 A reply alone does not start a run, so it is read on the next run with
 new code.
+
+When the reviewer found something new, the critic checks those findings
+before they are posted: one run for all of them.
 
 Neither the re-check agent nor the judge runs alone: whenever there is new
 code, the reviewer looks at it for new issues, since a fix can introduce
@@ -72,6 +76,7 @@ from graph.nodes import (
     post_summary_comment_node,
     read_review_threads_node,
     recheck_previous_findings_node,
+    run_critic_node,
     run_logic_reviewer_node,
     sync_inline_threads_node,
 )
@@ -87,6 +92,7 @@ NODES: list[tuple[str, Callable[[ReviewGraphState], dict]]] = [
     ("check_developer_explanations", check_developer_explanations_node),
     ("run_logic_reviewer", run_logic_reviewer_node),
     ("dedupe_and_file_new_findings", dedupe_and_file_new_findings_node),
+    ("run_critic", run_critic_node),
     ("post_summary_comment", post_summary_comment_node),
     ("sync_inline_threads", sync_inline_threads_node),
 ]
@@ -107,7 +113,8 @@ def build_review_graph() -> CompiledStateGraph:
     builder.add_edge("recheck_previous_findings", "check_developer_explanations")
     builder.add_edge("check_developer_explanations", "run_logic_reviewer")
     builder.add_edge("run_logic_reviewer", "dedupe_and_file_new_findings")
-    builder.add_edge("dedupe_and_file_new_findings", "post_summary_comment")
+    builder.add_edge("dedupe_and_file_new_findings", "run_critic")
+    builder.add_edge("run_critic", "post_summary_comment")
     builder.add_edge("post_summary_comment", "sync_inline_threads")
     builder.add_edge("sync_inline_threads", END)
     return builder.compile()

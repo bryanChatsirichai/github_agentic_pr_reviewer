@@ -373,7 +373,7 @@ def test_a_provider_error_on_one_finding_does_not_stop_the_others() -> None:
 
 def test_build_rechecker_loads_the_prompt(monkeypatch) -> None:
     fake = FakeChatModel()
-    monkeypatch.setattr("orchestrator.recheck.get_llm", lambda: fake)
+    monkeypatch.setattr("orchestrator.recheck.get_llm", lambda agent: fake)
 
     recheck_agent = build_rechecker()
 

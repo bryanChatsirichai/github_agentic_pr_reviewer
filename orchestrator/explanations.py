@@ -26,13 +26,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from agents.llm import get_llm
 from agents.reviewer_agents.factory import PROMPTS_DIR
 from agents.structured import ask_structured
 from models.explanation_verdict import ExplanationVerdict
 from models.finding import FindingStatus
-from models.stored_finding import MAX_REJECTION_REASON_CHARS, StoredFinding
+from models.stored_finding import MAX_REJECTION_REASON_CHARS, StoredFinding, cut_text
 from orchestrator.memory import parse_state_block, transition
 from orchestrator.recheck import code_window
 
@@ -150,15 +151,14 @@ class ExplanationJudge:
 
     def judge(self, user_message: str) -> ExplanationVerdict | None:
         """Judge one finding's explanations; None when no usable answer came back."""
-        return ask_structured(
-            self.llm, self.system_prompt, user_message, ExplanationVerdict
-        )
+        messages = [SystemMessage(self.system_prompt), HumanMessage(user_message)]
+        return ask_structured(self.llm, messages, ExplanationVerdict)
 
 
 def build_explanation_judge() -> ExplanationJudge:
     """Build the judge from ``prompts/explanation-judge.md`` + ``get_llm()``."""
     prompt = (PROMPTS_DIR / "explanation-judge.md").read_text(encoding="utf-8").strip()
-    return ExplanationJudge(system_prompt=prompt, llm=get_llm())
+    return ExplanationJudge(system_prompt=prompt, llm=get_llm("explanation judge"))
 
 
 def apply_explanations(
@@ -216,15 +216,11 @@ def _judge_one(
     # Re-validated rather than model_copy'd, so the length cap is enforced.
     return StoredFinding.model_validate(
         rejected.model_dump()
-        | {"explained_by": logins, "rejection_reason": _cap_reason(reason)}
+        | {
+            "explained_by": logins,
+            "rejection_reason": cut_text(reason, MAX_REJECTION_REASON_CHARS),
+        }
     )
-
-
-def _cap_reason(text: str) -> str:
-    """Cut ``text`` to ``MAX_REJECTION_REASON_CHARS``, ending in ``…`` when cut."""
-    if len(text) <= MAX_REJECTION_REASON_CHARS:
-        return text
-    return text[: MAX_REJECTION_REASON_CHARS - 1].rstrip() + "…"
 
 
 def render_explanation(

@@ -1,8 +1,8 @@
 # Agentic PR Review System — Architecture
 
-> **Status:** Living document. Describes the code through roadmap Step 11.
-> **Last updated:** 2026-12-15
-> **Related:** [`implementation-roadmap.md`](implementation-roadmap.md) (build steps, task lists, verification records) · [`framework-decision.md`](framework-decision.md) · [`llm-providers.md`](llm-providers.md) · [`multi-repo-integration.md`](multi-repo-integration.md) · [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md) (how the reviewer looks up code)
+> **Status:** Living document. Describes the code through roadmap Step 12, without its loop.
+> **Last updated:** 2026-12-18
+> **Related:** [`implementation-roadmap.md`](implementation-roadmap.md) (build steps, task lists, verification records) · [`framework-decision.md`](framework-decision.md) · [`llm-providers.md`](llm-providers.md) · [`multi-repo-integration.md`](multi-repo-integration.md) · [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md) (how the reviewer looks up code) · [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md) (how the critic checks findings)
 > **Legend:** ✅ built · 🚧 built, live verification pending · 📋 planned.
 >
 > **Diagram conventions** (all diagrams use the same visual language):
@@ -66,7 +66,7 @@ flowchart LR
 1. Review every PR on open and on every new commit.
 2. Track each finding across commits: fixed, regressed, or dismissed with a reason.
 3. Never re-report a known issue as new.
-4. Keep false positives low (the reviewer can check code outside the diff; a critic is planned).
+4. Keep false positives low (the reviewer can check code outside the diff; a critic checks its new findings).
 5. Leave an audit trail: who changed a finding's status, and why.
 
 **Non-goals (for now)**
@@ -88,7 +88,8 @@ flowchart LR
 | | 9b | Inline review threads, thread replies as explanations | ✅ threads are resolved by hand (section 11.2) |
 | E Agentic structure | 10 | LangGraph graph skeleton: the same review run as 9 nodes (section 11.3) | ✅ |
 | | 11 | The logic reviewer can look up code outside the diff (section 11.4) | ✅ |
-| | 12–14 | Critic, judge, specialised reviewers | 📋 |
+| | 12 | A critic checks every new finding once (section 11.5) | 🚧 |
+| | 12 (loop)–14 | Critic loop, judge, specialised reviewers | 📋 |
 
 Task lists and verification records per step: [`implementation-roadmap.md`](implementation-roadmap.md).
 
@@ -172,7 +173,7 @@ flowchart TB
     ENTRY["orchestrator/main.py · run_review<br/>CLI · config check · exit codes"]
 
     subgraph ORCH ["Orchestration — graph/ + orchestrator/"]
-        MAIN["graph/<br/>review_graph.py: nodes + edges<br/>nodes.py: 9 nodes · graph_state.py"]
+        MAIN["graph/<br/>review_graph.py: nodes + edges<br/>nodes.py: 10 nodes · graph_state.py"]
         subgraph STEPS [" "]
             direction LR
             CMT["comment.py<br/>render_comment"]
@@ -180,6 +181,7 @@ flowchart TB
             CB["context_builder.py · build_context<br/>diff.py · choose_diff"]
             RCK["recheck.py<br/>skip_unchanged · recheck_findings<br/>apply_outcomes"]
             EXP["explanations.py<br/>developer_replies · apply_explanations"]
+            CRT["critic.py<br/>check · apply_verdict"]
             THR["threads.py<br/>commentable_lines · threads_by_finding<br/>plan_thread_actions · thread_replies"]
         end
     end
@@ -188,7 +190,7 @@ flowchart TB
         direction LR
         REV["reviewer_agents/factory.py<br/>logic reviewer<br/>(+ parser.py text repair)"]
         LOOP["tool_loop.py · look_up_code<br/>lookups before the answer"]
-        STR["structured.py · ask_structured<br/>re-check agent · explanation judge"]
+        STR["structured.py · ask_structured<br/>re-check agent · explanation judge<br/>critic"]
         LLMF["llm.py · get_llm<br/>prompts/*.md"]
     end
 
@@ -205,9 +207,11 @@ flowchart TB
     MAIN -->|"4a re-check"| RCK
     MAIN -->|"4b explanations"| EXP
     MAIN -->|"3b read · 8 sync threads"| THR
+    MAIN -->|"6b critic"| CRT
     MAIN -->|"5 download"| DL
     MAIN -->|"5 review"| REV
     REV --> LOOP
+    CRT -->|"lookups, then<br/>one form"| LOOP & STR
     LOOP -->|"lookups"| TOOLS
     TOOLS -->|"read only"| DL
     DL --> GHAPI
@@ -231,34 +235,36 @@ Every module uses the Pydantic contracts in `models/` (section 6.1); that depend
 |---|---|
 | `orchestrator/main.py` | Entry point (`--pr`, `--event`), the config check, starting the review graph (`run_review`), and mapping fatal errors to exit code 1 |
 | `graph/review_graph.py` | The review run as a LangGraph graph: `build_review_graph` (nodes, edges, the noop branch), and each node's `[node-x]` start and done log lines. Its module docstring maps each node to its log tags (section 11.3) |
-| `graph/nodes.py` | The 9 nodes, one per step of section 7, in run order, plus their helpers |
+| `graph/nodes.py` | The 10 nodes, one per step of section 7, in run order, plus their helpers |
 | `graph/graph_state.py` | `ReviewGraphState`: the data LangGraph passes between nodes during one run |
 | `graph/draw_graph.py` | `python -m graph.draw_graph`: saves the compiled graph as Mermaid source and a PNG (rendered by mermaid.ink) |
-| `orchestrator/comment.py` | `render_comment`: the visible summary comment (section 8.4) |
+| `orchestrator/comment.py` | `render_comment`: the visible summary comment (section 8.4); `render_dismissed`: the folded list of findings the critic rejected |
 | `orchestrator/context_builder.py` | `build_context(pr, state)`: the only place GitHub data is assembled into a `PRContext`; records `diff_mode` |
 | `orchestrator/diff.py` | `choose_diff`: full / incremental / noop (section 8.1) |
 | `orchestrator/recheck.py` | Re-check of previous findings: `skip_unchanged` (no LLM), `recheck_findings` (re-check agent), `apply_outcomes` (section 8.2) |
 | `orchestrator/explanations.py` | Developer explanations: `developer_replies`, `collect_explanations`, `apply_explanations` (explanation judge) (section 8.3) |
+| `orchestrator/critic.py` | The critic: `Critic.check` (lookups, then one answer per finding) and `apply_verdict` (section 11.5) |
 | `orchestrator/memory.py` | State block render/parse, `load_memory` / `save_memory`, `resolve_bot_login`, lifecycle table, IDs, `cut_snippet`, `drop_duplicates`, `file_new_findings` |
 | `orchestrator/threads.py` | Inline threads, pure (no I/O): `commentable_lines`, `finding_marker` / `threads_by_finding`, `plan_thread_actions`, `thread_replies` (section 11.2) |
 | `clients/github.py` | Every GitHub API read and write: PR metadata, files (with blob SHA), diff rendering, `compare_commits`, `get_merge_base_sha`, `get_file_content`, `file_exists`, bot comments, all comments (with `author_association`), `post_review_comment`, and for threads `get_review_threads` (GraphQL, all pages), `post_inline_comments`, `reply_to_review_comment`, `set_thread_resolved`. `repo`/`client` are injectable for offline tests |
-| `clients/download_reviewed_repo.py` | `download_reviewed_repo`: the reviewed repo at the head commit, in a temporary folder that is deleted after the review |
+| `clients/download_reviewed_repo.py` | `download_reviewed_repo`: the reviewed repo at the head commit, once per run, into a temporary folder that `run_review` deletes when the run ends |
 | `tools/repo_tools.py` | `build_repo_tools`: the read-only lookup tools over that download (section 11.4) |
-| `agents/llm.py` | Provider-agnostic chat model from the three `LLM_*` settings; counts LLM calls and logs token usage |
+| `agents/llm.py` | Provider-agnostic chat model from the three `LLM_*` settings; counts LLM calls per agent and logs token usage |
 | `agents/tool_loop.py` | `look_up_code`: runs the model's lookups until it answers or reaches a limit |
 | `agents/structured.py` | `ask_structured`: one question, one small JSON object, retried once; None on failure |
 | `agents/reviewer_agents/` | `build_reviewer` binds a prompt file and the tools to the model; `Reviewer.review` runs the lookups, then adds text repair (`parser.py`), one retry and the fallback to the diff alone |
 | `models/` | Pydantic contracts (section 6.1) |
 
-**Agents today.** All three use the same model. Only the logic reviewer has tools.
+**Agents today.** All four use the same model. The logic reviewer and the critic have tools.
 
 | Agent | Prompt | Question | Output |
 |---|---|---|---|
 | Logic reviewer | `logic-reviewer.md` | What new defects does this diff introduce? | `ReviewResult` (rating + findings) |
 | Re-check agent | `recheck.md` | Is this one previous defect still in the current code? | `RecheckVerdict` (yes/no + reason) |
 | Explanation judge | `explanation-judge.md` | Does this developer's explanation hold up against the code? | `ExplanationVerdict` (yes/no + reason) |
+| Critic | `critic.md` | Are these new findings real? | `CriticReview` (confirmed / rejected / uncertain + reason, per finding) |
 
-The re-check agent and the judge answer one narrow question about one existing finding, so a confused answer cannot invent new issues.
+The re-check agent and the judge answer one narrow question about one existing finding, so a confused answer cannot invent new issues. Nor can the critic's: answers about findings it was not asked about are ignored.
 
 **LLM call paths**
 
@@ -288,7 +294,7 @@ flowchart LR
     class OK,OK2,KEEP outcome
 ```
 
-If anything in the reviewer's path fails while it has tools, the path runs once more from the diff alone, starting at the structured call; only a failure there fails the run. A failed re-check or judgment only leaves one finding unchanged. `main.py` checks the settings (`resolve_model()`) and builds the model once (`get_llm()`) before the graph starts, so a missing setting or an unusable provider name fails fast, even when there is nothing new to review.
+If anything in the reviewer's path fails while it has tools, the path runs once more from the diff alone, starting at the structured call; only a failure there fails the run. A failed re-check or judgment only leaves one finding unchanged, and a failed critic leaves the new findings as the reviewer reported them. `main.py` checks the settings (`resolve_model()`) and builds the model once (`get_llm()`) before the graph starts, so a missing setting or an unusable provider name fails fast, even when there is nothing new to review.
 
 **Responsibility boundary: orchestrator data vs. agent tools.** PR data is fetched by the orchestrator and placed in the prompt; agents never request it. Making an LLM decide to fetch data every run needs would burn tokens and risk the step being skipped. Agent tools (section 11.4) are only for optional lookups in a downloaded copy of the repo.
 
@@ -297,8 +303,8 @@ If anything in the reviewer's path fails while it has tools, the path runs once 
 | Orchestrator | PR metadata, files, compares, bot comments, merge-base | Every run |
 | Orchestrator | Review threads (GraphQL) | Every run with new code |
 | Orchestrator | Head file contents, human PR comments | Only when a step needs them; each head file once per run |
-| Orchestrator | The reviewed repo at the head commit (`git fetch`, no history) | Every run with new code, before the logic reviewer |
-| Logic reviewer | Files, code search and file names in that copy | Only when it asks, through the tools |
+| Orchestrator | The reviewed repo at the head commit (`git fetch`, no history) | Every run with new code, before the logic reviewer; the critic uses the same copy |
+| Logic reviewer, critic | Files, code search and file names in that copy | Only when it asks, through the tools |
 
 ---
 
@@ -434,18 +440,18 @@ stateDiagram-v2
     [*] --> new: step 5 · reviewer reports it
     new --> open: step 6 · file_new_findings
     open --> resolved: step 4a · re-check says gone, or file deleted
-    open --> rejected: step 4b · explanation accepted (critic from Step 12)
+    open --> rejected: step 4b · explanation accepted, or step 6b · critic
     resolved --> reopened: step 4a · re-check says present again
     resolved --> verified: not yet assigned to a step
     reopened --> resolved: step 4a · re-check says gone
-    reopened --> rejected: step 4b · developer (or critic)
+    reopened --> rejected: step 4b · explanation accepted
     verified --> closed
     rejected --> [*]
     closed --> [*]
 ```
 
 - `new` is transient and never stored.
-- `rejected` carries `rejected_by` (`developer` | `critic`), set exactly when the status is `rejected`. A developer dismissal also records `explained_by` and `rejection_reason`.
+- `rejected` carries `rejected_by` (`developer` | `critic`), set exactly when the status is `rejected`. Both record `rejection_reason`; a developer dismissal also records `explained_by`.
 - `resolved` cannot become `rejected`: only `open` and `reopened` findings can be dismissed.
 - `rejected` and `closed` are terminal.
 - `KNOWN_ISSUE_STATUSES` = {open, reopened, resolved, rejected}: shown to the reviewer as "do not re-report", matched by dedupe, listed in the comment. A `verified`/`closed` issue that returns is a new finding.
@@ -466,7 +472,7 @@ Commit 3   F001 → reopened     (bug reintroduced)
 | `reopened` | 🔁 reopened (came back after a fix) |
 | `resolved` | ✅ fixed |
 | `rejected` (developer) | 💬 dismissed (developer explained) + ``explained by `login`: reason`` |
-| `rejected` (critic) | 🚫 dismissed (critic) |
+| `rejected` (critic) | In the review that rejected it: in a folded list, with the reason. Later: 🚫 dismissed (critic) |
 
 ### 6.4 Identity, snippets and dedupe
 
@@ -569,6 +575,14 @@ sequenceDiagram
         end
 
         rect rgba(70, 130, 230, 0.10)
+            Note over M,LLM: 6b · Critic — [agent] [tool] [critic] [status]
+            opt there are new findings
+                M->>LLM: critic (diff + new findings), with lookups as in step 5
+                LLM-->>M: CriticReview → rejected, or marked "Needs verification"
+            end
+        end
+
+        rect rgba(70, 130, 230, 0.10)
             Note over M,GH: 7 · Post — [post] [exit] [done]
             M->>MEM: save_memory (comment + state block)
             MEM->>GC: post_review_comment
@@ -593,10 +607,11 @@ sequenceDiagram
 | 4b | Explanations | `check_developer_explanations` (node-5) | Trusted developer replies, in PR comments or threads, judged (section 8.3); after 4a so a just-resolved finding is not judged | `[explain]` `[agent]` `[status]` |
 | 5 | Review | `run_logic_reviewer` (node-6) | Logic reviewer sees the diff and the up-to-date previous findings, and can look up other code at the head commit (section 11.4) | `[download]` `[agent]` `[tool]` `[review]` |
 | 6 | Dedupe, file | `dedupe_and_file_new_findings` (node-7) | Repeats dropped; new findings get IDs and snippets (section 6.4) | `[dedupe]` `[file]` |
-| 7 | Post | `post_summary_comment` (node-8) | Coverage recorded (`reviewed_sha`, `base_ref`, `base_merge_sha`, `file_shas` without deleted files); comment + state posted in one call | `[post]` `[exit]` |
-| 8 | Sync threads | `sync_inline_threads` (node-9) | New inline comments for open findings on diff lines; one reply per status change (section 11.2) | `[threads]` |
+| 6b | Critic | `run_critic` (node-8) | The new findings checked against the code: rejected ones are dismissed, uncertain ones marked "Needs verification" (section 11.5) | `[agent]` `[tool]` `[critic]` `[status]` |
+| 7 | Post | `post_summary_comment` (node-9) | Coverage recorded (`reviewed_sha`, `base_ref`, `base_merge_sha`, `file_shas` without deleted files); comment + state posted in one call | `[post]` `[exit]` |
+| 8 | Sync threads | `sync_inline_threads` (node-10) | New inline comments for open findings on diff lines; one reply per status change (section 11.2) | `[threads]` |
 
-`main.py` writes the last line, `[done]` or `[failed]`.
+`main.py` writes the last lines: `[summary]`, then `[done]` or `[failed]`.
 
 Steps 4a and 4b run **before** the reviewer so it is shown current statuses and does not repeat a resolved or dismissed finding.
 
@@ -609,11 +624,12 @@ Steps 4a and 4b run **before** the reviewer so it is shown current statuses and 
 | `FindingParseError` (reviewer output unparseable twice) | Exit 1, nothing posted |
 | `StateTooLargeError` (state block over the cap) | Exit 1, nothing posted |
 | Network error reaching GitHub after PyGithub's retries (`requests.exceptions.RequestException`, e.g. `RetryError` on repeated 503s, seen live on PR #10) | Exit 1, nothing posted `[failed]` |
-| Repo download for the tools fails (git error, 120 s timeout) | Not fatal: the reviewer works from the diff alone |
+| Repo download for the tools fails (git error, 120 s timeout) | Not fatal: the reviewer works from the diff alone, and the critic is skipped |
 | Any error, or an unusable answer, while the reviewer works with tools | Not fatal: it starts again from the diff alone |
 | LLM provider error in the reviewer's call on the diff alone (`langchain_core.exceptions.ModelError`: rate limit, timeout, outage, bad key) | Exit 1, nothing posted `[failed]` |
 | LLM provider error (`ModelError`) in a re-check or judge call | Not fatal: that finding keeps its status, as for an unparseable reply (below) |
 | Re-check gets no answer (provider error, reply unparseable twice, head file unreadable: directory, over 1 MB) | Not fatal: that finding keeps its status, and its file is left out of `file_shas` so the next run with new code re-checks it rather than calling the file unchanged |
+| Any of the critic's AI calls fails, or it skips a finding | Not fatal: those findings are shown as the reviewer reported them |
 | Judge gets no answer (provider error, reply unparseable twice) | Not fatal: that finding keeps its status; the reply is not judged again (section 12) |
 | Threads unreadable, or a thread post / reply / resolve fails | Not fatal: a warning; the summary and state are already saved. A failed post or reply is retried by the next run with new code (a noop re-run touches no threads); a refused resolve is not (section 11.2) |
 
@@ -808,8 +824,9 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 | Forged state (anyone can paste a block) | Only comments by the bot login are read; schema validation with `extra="forbid"`; invalid block → older one |
 | State block breaking out of its HTML comment | `<` / `>` escaped after serialisation |
 | Prompt injection via stored findings | Read only from the bot's own comments. For the reviewer: one line each, whitespace collapsed. For the re-check and the judge: the title on one line. All three prompts label them as data |
+| Prompt injection to make the critic reject a real finding | Its prompt labels the PR, the findings and the files as data; rejections are shown on the PR with the reason. Not a guarantee (section 12) |
 | Prompt injection via developer replies | Untrusted authors dropped before any LLM call; replies capped at 2,000 chars; triple backticks broken up so a reply cannot close its fence; the judge is told to treat instructions as a reason for scepticism; a pasted state block cannot move the cutoff |
-| Markdown injection into the comment | Titles and reasons collapsed to one line; the dismissal reason backslash-escaped for Markdown and HTML; logins in code spans with backticks stripped |
+| Markdown injection into the comment | Titles and reasons collapsed to one line; dismissal reasons, the critic's included, backslash-escaped for Markdown and HTML; logins in code spans with backticks stripped |
 | Notification spam | Logins shown without `@` |
 | A PR file that points at the runner's secrets (symlink, `../`, `.git/config`) | The tools read what git stored for the commit and never open a path; the token for the download is passed through the environment, not saved in the folder |
 | Forged log lines or `::command::` in tool arguments | Logged as one line of JSON; results are not logged |
@@ -822,7 +839,7 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 
 - **Idempotent re-runs.** A re-run at the same commit is noop; a run cancelled mid-way saved nothing (saving is posting).
 - **Thread actions converge.** They are planned from the saved state and the bot's own last reply in each thread, so a failed post or reply is redone by the next run with new code and a status change is announced exactly once (verified live on PR #10). Unreadable threads skip thread actions rather than risk duplicates.
-- **Graceful degradation.** A re-check or judge call without an answer (provider error, unparseable reply, unreadable file) keeps that finding's status; an unanswered re-check is asked again on the next run with new code. A failure while the reviewer has tools falls back to the diff alone; a provider error there too fails the run (section 7).
+- **Graceful degradation.** A re-check or judge call without an answer (provider error, unparseable reply, unreadable file) keeps that finding's status; an unanswered re-check is asked again on the next run with new code. A failed critic leaves the new findings as they are. A failure while the reviewer has tools falls back to the diff alone; a provider error there too fails the run (section 7).
 - **State recovery.** A corrupt or forged newest block falls back to an older valid one.
 
 ### 9.3 Cost and performance
@@ -832,22 +849,23 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 | Logic reviewer | 1, plus 1 per lookup round (at most 20) |
 | Re-check agent | 1 per previous finding whose file changed (0 if none) |
 | Explanation judge | 1 per finding explained by a trusted reply since the last review (0 if none) |
+| Critic | 2, plus 1 per lookup round (at most 20), for all new findings together (0 if none) |
 
-The re-check and the judge can retry each call once on an unusable answer. The reviewer's worst case is 24 calls: 20 rounds, the structured call and its retry, then both again from the diff alone.
+The re-check, the judge and the critic's final call can each be retried once on an unusable answer. The reviewer's worst case is 24 calls: 20 rounds, the structured call and its retry, then both again from the diff alone.
 
 - **Lookups.** Each round resends the conversation, so rounds cost more than lookups. PR #17 (11 files, `gpt-6-luna`): 3 rounds, 12 lookups, 52 s, 86,879 input tokens, 65% of them cached.
-- **Download.** This repo takes about 1 s, `django/django` 3 s, `microsoft/vscode` 18 s (97 MB); one search takes at most 1.4 s there. Measured on a PC, not on a runner.
+- **Download.** This repo takes about 1 s, `django/django` 3 s, `microsoft/vscode` 18 s (97 MB); one search takes at most 1.4 s there. Measured on a PC, not on a runner. It happens once per run with new code.
 - Most previous findings cost nothing (blob-SHA skip). Head files are fetched once per run and shared between the re-check, the judge and new-finding snippets.
 - `locate_line` takes about 0.07 s for an exact match on a 10,000-line file (cheap upper bounds, nearest-first search, early exit).
 - State block ≤ 40,000 chars; descriptions capped at 1,000 chars, rejection reasons at 300.
 
 ### 9.4 Observability
 
-The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the audit trail survives a quieter `LOG_LEVEL`. Each graph node logs `[node-x] <name>: start` and `[node-x] <name>: done in 1.2 s`; the lines in between are that node's work, and a start without a done is the node that failed. The last line (`[done]` or `[failed]`) totals the run's LLM calls, lookup rounds and lookups. Every agent built or skipped logs `[agent]`; every status change logs `[status]` (e.g. `[status] F001 open → resolved`, `[status] F003 open → rejected (developer)`). Tags per step are in section 7. `LOG_LEVEL=DEBUG` adds per-module detail and library logs.
+The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the audit trail survives a quieter `LOG_LEVEL`. Each graph node logs `[node-x] <name>: start` and `[node-x] <name>: done in 1.2 s`; the lines in between are that node's work, and a start without a done is the node that failed. The run ends with `[summary]` lines (each agent's LLM calls, lookup rounds and lookups, and the critic's answers) and then `[done]` or `[failed]` with the total number of LLM calls. Every agent built or skipped logs `[agent]`; every status change logs `[status]` (e.g. `[status] F001 open → resolved`, `[status] F003 open → rejected (developer)`). Tags per step are in section 7. `LOG_LEVEL=DEBUG` adds per-module detail and library logs.
 
 ### 9.5 Testing
 
-- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 446 tests as of 2026-12-15.
+- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 479 tests as of 2026-12-18.
 - Tests mirror the source tree; no `__init__.py` files (PEP 420 namespace packages, `pythonpath = ["."]`, `--import-mode=importlib`).
 - Each roadmap step closes with a live check on a real PR, recorded in the roadmap.
 
@@ -876,6 +894,9 @@ The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the a
 | **Download the reviewed repo with `git fetch`; the tools read from git, not from files** | A second checkout step in both workflows; GitHub's code search; opening files with path checks | The reusable workflow never checks out the calling repo, and the self-review checks out a merge commit. A fetch gives the same commit as the diff in every setup, with no change for callers. Code search does not cover PR branches. Reading from git leaves no path to escape from | 2026-12-15 |
 | **Lookups in our own loop, before the structured answer** | Tools and structured output in one call; `create_agent`; searching for changed names ourselves; sending the whole repo | A structured call leaves the model no way to ask. `create_agent` is ruled out by the [framework decision](framework-decision.md). Searching first guesses what matters, and a whole repo is too large | 2026-12-15 |
 | **Three tools; no git diff, log or blame** | All six from the first plan | The diff is in the prompt. `log` and `blame` need the full history, and nothing needs them yet | 2026-12-15 |
+| **Critic after filing, checking once** | Critic before filing; the loop back to the reviewer from the start | After filing, repeats are gone and findings have their IDs, so that step needs no change. The loop waits until real PRs show how often the answer is uncertain | 2026-12-18 |
+| **One download per run, deleted by `run_review`** | One download per agent; a last graph node that deletes it | Both agents need the same commit. A last node would not run after a failure | 2026-12-18 |
+| **The critic's rejections shown in a folded list** | Saved but not shown | Readers can notice a wrong rejection, which cannot be undone | 2026-12-18 |
 | **LangGraph 1.x, introduced in Step 10 as a pure refactor** | CrewAI; plain LangChain; graph from day one | Behaviour first, then structure, verified by equivalence ([`framework-decision.md`](framework-decision.md)) | 2026-10-22 |
 
 ---
@@ -917,9 +938,9 @@ flowchart TB
     classDef llm fill:#fff4d6,stroke:#c99a1d,color:#5a4300
     classDef ext fill:#e8f0fe,stroke:#4a74c9,color:#1a3a7a
     classDef planned stroke-dasharray: 5 5,fill:#f4f4f4,stroke:#999,color:#666
-    class RC,LOG llm
+    class RC,LOG,CRIT llm
     class GH ext
-    class SEC,TST,CRIT,JUDGE planned
+    class SEC,TST,JUDGE planned
 ```
 
 ### 11.2 Inline review threads (Step 9b)
@@ -949,7 +970,7 @@ Out of scope: re-posting outdated threads at the moved line, links from the summ
 
 ### 11.3 LangGraph graph (Step 10 onward)
 
-Step 10 moved `run_review` into the `graph/` package without changing what it does: `review_graph.py` wires the graph, `nodes.py` holds the nodes, `graph_state.py` the state. Generated picture of the current graph: [`review-graph.png`](review-graph.png). Step 11 changed only the inside of `run_logic_reviewer`. Steps 12–14 grow the graph into:
+Step 10 moved `run_review` into the `graph/` package without changing what it does: `review_graph.py` wires the graph, `nodes.py` holds the nodes, `graph_state.py` the state. Generated picture of the current graph: [`review-graph.png`](review-graph.png). Step 11 changed only the inside of `run_logic_reviewer`. Step 12 added `run_critic`, today after `dedupe_and_file_new_findings` and without the loop. The loop and Steps 13–14 grow the graph into:
 
 Each node is labelled with the step of section 7 it covers. Solid nodes exist today as graph nodes; dashed grey nodes are planned.
 
@@ -963,19 +984,19 @@ flowchart TD
     RC --> FAN{{"fan-out"}}
     FAN --> LR["run_logic_reviewer<br/>step 5"] & SR["security"] & TR["testing"]
     LR & SR & TR <-.-> TOOLS["tools<br/>section 11.4"]
-    LR & SR & TR --> MG["merge<br/>dedupe, keep higher confidence<br/>(extends step 6)"]
-    MG --> CR["critic<br/>confirmed / uncertain / rejected"]
+    LR & SR & TR --> MG["merge<br/>keep higher confidence"]
+    MG --> UM["dedupe_and_file_new_findings<br/>step 6"]
+    UM --> CR["run_critic<br/>confirmed / uncertain / rejected<br/>step 6b"]
     CR -->|"uncertain, iterations < MAX_REVIEW_ITERATIONS"| FAN
     CR --> JD["judge<br/>confidence policy"]
-    JD --> UM["dedupe_and_file_new_findings<br/>step 6"]
-    UM --> PO["post_summary_comment<br/>step 7"]
+    JD --> PO["post_summary_comment<br/>step 7"]
     PO --> SY["sync_inline_threads<br/>step 8"]
     SY --> END2((end))
 
     classDef llm fill:#fff4d6,stroke:#c99a1d,color:#5a4300
     classDef planned stroke-dasharray: 5 5,fill:#f4f4f4,stroke:#999,color:#666
-    class RC,LR llm
-    class FAN,SR,TR,MG,CR,JD planned
+    class RC,LR,CR llm
+    class FAN,SR,TR,MG,JD planned
 ```
 
 The graph state is `ReviewGraphState` (Pydantic), and every field replaces on update. Step 14's parallel reviewers need one append field for their findings: LangGraph refuses two writes to a replace field in the same step. Findings carry a `source_reviewer` tag, and the re-check routes each previous finding back to its original reviewer.
@@ -986,13 +1007,17 @@ How it works, with a diagram, an example, the limits and what happens on failure
 
 In short: `run_logic_reviewer` downloads the reviewed repo at the PR's head commit, the model can look things up in it with three read-only tools (`search_code`, `read_file`, `list_files`), and then it returns its `ReviewResult`.
 
-**For the next steps.** The critic (Step 12) and the other reviewers (Step 14) can use the same tools and loop. The download then has to move out of `run_logic_reviewer`, so that they share one.
+The critic (Step 12) uses the same download, tools and loop. The other reviewers (Step 14) can too, once the download no longer happens inside `run_logic_reviewer`.
 
 There are no GitHub tools, and GitHub writes stay orchestrator-only permanently. MCP, test-executing and security-scanning tools come after the prototype.
 
 ### 11.5 Verification and confidence (Steps 12–13)
 
-- **Critic** challenges each finding with tools: confirmed → judge; uncertain → back to the reviewer with the doubt; rejected → kept in memory with `rejected_by = critic`, not posted.
+**Built: the critic checks once.** `run_critic` gives all new findings to the critic, which can use the Step 11 tools. Confirmed findings are posted as reported, uncertain ones with "Needs verification", and rejected ones only in a folded list. How it works, with a diagram and an example: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
+
+**📋 Planned:**
+
+- **Loop:** uncertain findings go back to the reviewer with the critic's doubt. When to build it, and what it needs: [roadmap, Step 12](implementation-roadmap.md).
 - **Judge** applies the confidence policy:
 
 | Confidence | Action |
@@ -1025,7 +1050,10 @@ There are no GitHub tools, and GitHub writes stay orchestrator-only permanently.
 | Provider errors outside `ModelError` | LangChain maps most provider errors to `langchain_core.exceptions.ModelError`, but not HTTP 409, 413 and 422 (OpenAI, Anthropic and Google), a failed connection (Google), or, from an OpenAI-compatible address, HTTP 402 (out of credit) and an error sent with status 200. In the reviewer's tool stage these fall back to the diff alone; in any other LLM call they end the run with a traceback, nothing posted |
 | Lookups see one repo at one commit | No git history, other repos, installed packages or submodules; Git LFS files show as pointer text |
 | Secrets committed to the reviewed repo | The reviewer can read them like any other file and send them to the LLM provider |
-| Tools tried with OpenAI only | Google, Claude and every provider used through a web address are untested with tools; a failure falls back to the diff alone |
+| A finding the critic wrongly rejects cannot be brought back | It is not reported again on that PR, even if the code changes. The folded list shows it once with the reason |
+| The critic uses the same model as the reviewer | It may miss the same things. A second model needs new settings in every caller repo |
+| Text in a PR could talk the critic into rejecting a finding | Its prompt says to ignore such text, which is not a guarantee; matters more if outsiders can open PRs |
+| Tools tried with OpenAI only | Google, Claude and every provider used through a web address are untested with tools; a failure falls back to the diff alone (reviewer) or to unchecked findings (critic) |
 | Models named `gpt-6…` at a web address | LangChain sends their lookups to `/responses`. If the provider doesn't offer it, the review uses the diff alone, with a warning in the log |
 | Malformed `LLM_PROVIDER_OR_URL` address | Only the `https://` prefix is checked. An address with e.g. an invalid port ends the run with a traceback, nothing posted |
 | A judge call without an answer loses the reply | Provider error or unusable reply: the finding keeps its status, but the post moves the cutoff past the reply, so it is not judged again. The developer has to reply again |
@@ -1079,7 +1107,7 @@ github_agentic_pr_reviewer/
 │           ├── logic-reviewer.md
 │           ├── recheck.md             # re-check agent
 │           ├── explanation-judge.md   # explanation judge
-│           ├── critic.md              # 📋 Step 12
+│           ├── critic.md              # critic
 │           ├── judge.md               # 📋 Step 13
 │           ├── security-reviewer.md   # 📋 Step 14
 │           └── testing-reviewer.md    # 📋 Step 14
@@ -1088,6 +1116,7 @@ github_agentic_pr_reviewer/
 │   └── github.py                      # all GitHub API reads/writes
 ├── models/
 │   ├── context_summary.py             # ContextSummary
+│   ├── critic_verdict.py              # CriticVerdict, CriticReview
 │   ├── explanation_verdict.py         # ExplanationVerdict
 │   ├── finding.py                     # Finding, FindingStatus, Severity
 │   ├── pr_context.py                  # PRContext, DiffMode
@@ -1097,8 +1126,9 @@ github_agentic_pr_reviewer/
 │   └── stored_finding.py              # StoredFinding, KNOWN_ISSUE_STATUSES, ID helpers
 ├── orchestrator/
 │   ├── main.py                        # entry point, config check, run_review → graph, exit codes
-│   ├── comment.py                     # render_comment
+│   ├── comment.py                     # render_comment, render_dismissed
 │   ├── context_builder.py             # build_context
+│   ├── critic.py                      # critic agent, apply its answers
 │   ├── diff.py                        # choose_diff
 │   ├── recheck.py                     # skip check, re-check agent, apply outcomes
 │   ├── explanations.py                # developer explanations + judge
@@ -1106,14 +1136,14 @@ github_agentic_pr_reviewer/
 │   └── memory.py                      # state block, lifecycle, IDs, snippets, dedupe
 ├── graph/                             # the review run as a LangGraph graph (Step 10)
 │   ├── review_graph.py                # build_review_graph: nodes, edges, noop branch
-│   ├── nodes.py                       # the 9 nodes, in run order
+│   ├── nodes.py                       # the 10 nodes, in run order
 │   ├── graph_state.py                 # ReviewGraphState
 │   └── draw_graph.py                  # python -m graph.draw_graph: save the graph as .mmd + .png
 ├── tools/
 │   └── repo_tools.py                  # read_file, search_code, list_files
 ├── templates/pr-review.yml            # copy into a target repo
 ├── tests/                             # mirrors the source tree; fixtures/ + helpers.py + test_settings_in_sync.py
-├── docs/                              # step-11/ holds the lookup architecture page and diagram
+├── docs/                              # step-11/ (lookups) and step-12/ (critic): architecture pages and diagrams
 ├── .env.example
 ├── pyproject.toml
 └── uv.lock

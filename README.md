@@ -1,8 +1,8 @@
 # Agentic PR Reviewer.
 
-An LLM reviewer for GitHub pull requests. It remembers its earlier findings, reviews only new changes, can look up code outside the diff, and runs as a LangGraph graph.
+An LLM reviewer for GitHub pull requests. It remembers its earlier findings, reviews only new changes, can look up code outside the diff, double-checks its new findings with a second agent, and runs as a LangGraph graph.
 
-Docs: [multi-repo setup](docs/multi-repo-integration.md) · [LLM providers](docs/llm-providers.md) · [design](docs/agentic-pr-review-system-design.v1.md) · [how it looks up code](docs/step-11/step-11-architecture.md) · [roadmap](docs/implementation-roadmap.md) · [framework decision](docs/framework-decision.md)
+Docs: [multi-repo setup](docs/multi-repo-integration.md) · [LLM providers](docs/llm-providers.md) · [design](docs/agentic-pr-review-system-design.v1.md) · [how it looks up code](docs/step-11/step-11-architecture.md) · [how it checks its findings](docs/step-12/step-12-architecture.md) · [roadmap](docs/implementation-roadmap.md) · [framework decision](docs/framework-decision.md)
 
 ## Use it on your repository
 
@@ -38,11 +38,13 @@ Reply in the finding's inline thread, or comment `F003: <reason>` on the PR. On 
 ```text
 load_review_state → build_pr_context ──(nothing new)──→ end
   → read_review_threads → recheck_previous_findings → check_developer_explanations
-  → run_logic_reviewer → dedupe_and_file_new_findings → post_summary_comment
-  → sync_inline_threads → end
+  → run_logic_reviewer → dedupe_and_file_new_findings → run_critic
+  → post_summary_comment → sync_inline_threads → end
 ```
 
 The logic reviewer starts from the diff. To check who uses the changed code, it can read and search the repo at the PR's head commit ([how it works](docs/step-11/step-11-architecture.md)).
+
+A second agent, the critic, then checks each new finding against the code. The comment marks the ones it could not confirm and folds away the ones it rejected, with its reason ([how it works](docs/step-12/step-12-architecture.md)).
 
 Findings are stored in a hidden block in the bot's own PR comment, not by LangGraph. This repo reviews its own PRs with [`self-review.yml`](.github/workflows/self-review.yml). Other repos call [`pr-review-reusable.yml`](.github/workflows/pr-review-reusable.yml).
 

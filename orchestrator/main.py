@@ -3,14 +3,16 @@
 Parses the CLI, checks the GitHub and LLM config, runs the review graph and
 turns fatal errors into exit 1. The review's stages, and the flow-log tags
 each writes, are in ``graph/review_graph.py``; this module writes
-``[start]``, ``[github]``, ``[config]`` and the final ``[done]`` /
-``[failed]``. Run as a module from the repo root:
+``[start]``, ``[github]``, ``[config]``, ``[summary]`` and the final
+``[done]`` / ``[failed]``. Run as a module from the repo root:
 ``python -m orchestrator.main``
 """
 
 import argparse
 import logging
 import os
+import tempfile
+from pathlib import Path
 
 from dotenv import load_dotenv
 from github import GithubException
@@ -20,11 +22,11 @@ from requests.exceptions import RequestException
 from agents import llm
 from agents.llm import resolve_model
 from agents.reviewer_agents.parser import FindingParseError
-from agents.tool_loop import lookup_totals
 from clients.github import verify_connection
 from graph.graph_state import ReviewGraphState
 from graph.review_graph import build_review_graph
 from models.review_result import ReviewResult
+from orchestrator.critic import critic_totals
 from orchestrator.memory import StateTooLargeError
 
 load_dotenv()
@@ -84,16 +86,48 @@ def run_review(pr_number: int) -> ReviewResult | None:
     # Built only to check the provider: a run with nothing new to review never
     # uses the model, and would otherwise succeed with a wrong setting.
     llm.get_llm()
-    # Invoke the review graph with a state containing the PR number.
-    output = build_review_graph().invoke(ReviewGraphState(pr_number=pr_number))
+    # The folder the graph downloads the reviewed repo into. Deleted here, because
+    # a last node in the graph would not run after a failure.
+    with tempfile.TemporaryDirectory(prefix="reviewed-repo-", ignore_cleanup_errors=True) as folder:
+        output = build_review_graph().invoke(
+            ReviewGraphState(pr_number=pr_number, repo_folder=Path(folder))
+        )
     # A noop run ends before the reviewer, so review_result is never set.
     return output.get("review_result")
 
 
-def _run_totals() -> str:
-    """What the run used, for its last log line."""
-    rounds, lookups = lookup_totals()
-    return f"{llm.llm_call_count()} LLM call(s), {rounds} round(s), {lookups} lookup(s)"
+def _log_summary(result: ReviewResult | None) -> None:
+    """Log what each agent used and what the critic answered.
+
+    ``result`` is None when the run failed or had nothing new to review.
+    """
+    iterations, answers = critic_totals()
+    for agent, used in llm.agent_totals.items():
+        line = _count(used.llm_calls, "LLM call")
+        if used.lookup_rounds:
+            rounds, lookups = _count(used.lookup_rounds, "lookup round"), _count(used.lookups, "lookup")
+            line += f" ({rounds}, {lookups})"
+        if agent == "critic":
+            line += f", {_count(iterations, 'iteration')}"
+        flow.info("[summary] %s: %s", agent, line)
+    if iterations:
+        shown = ["confirmed", "rejected", "uncertain"]
+        if "no answer" in answers:
+            shown.append("no answer")
+        flow.info(
+            "[summary] critic result: %s checked: %s",
+            _count(answers.total(), "finding"),
+            ", ".join(f"{answers[answer]} {answer}" for answer in shown),
+        )
+    elif result is not None:
+        # The critic runs whenever there are findings and code to check them against.
+        reason = "no downloaded code to check against" if result.findings else "no new findings"
+        flow.info("[summary] critic: skipped, %s", reason)
+
+
+def _count(number: int, noun: str) -> str:
+    """``1 lookup``, ``2 lookups``."""
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -127,18 +161,20 @@ def main(argv: list[str] | None = None) -> int:
     ) as exc:
         # Fail loudly: an empty or missing comment must never look like a
         # clean review. The message names the cause; the traceback is DEBUG only.
+        _log_summary(None)
         flow.error(
-            "[failed] exit 1, nothing posted, %s — %s: %s",
-            _run_totals(),
+            "[failed] exit 1, nothing posted, %s in total — %s: %s",
+            _count(llm.llm_call_count(), "LLM call"),
             type(exc).__name__,
             exc,
             exc_info=logger.isEnabledFor(logging.DEBUG),
         )
         return 1
+    _log_summary(result)
     flow.info(
-        "[done] exit 0 — %s, %s",
+        "[done] exit 0 — %s, %s in total",
         "skipped, nothing new" if result is None else "review posted",
-        _run_totals(),
+        _count(llm.llm_call_count(), "LLM call"),
     )
     return 0
 

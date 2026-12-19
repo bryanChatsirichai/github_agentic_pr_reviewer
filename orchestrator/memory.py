@@ -53,6 +53,7 @@ from models.stored_finding import (
     KNOWN_ISSUE_STATUSES,
     MAX_DESCRIPTION_CHARS,
     StoredFinding,
+    cut_text,
     finding_number,
     format_finding_id,
 )
@@ -549,16 +550,9 @@ def file_new_findings(
                 file=finding.file,
                 line=line,
                 title=finding.title,
-                description=_cap_description(finding.description),
+                description=cut_text(finding.description, MAX_DESCRIPTION_CHARS),
                 confidence=finding.confidence,
                 snippet=snippet,
             )
         )
     return stored, state.model_copy(update={"findings": state.findings + stored})
-
-
-def _cap_description(text: str) -> str:
-    """Cut ``text`` to ``MAX_DESCRIPTION_CHARS``, ending in ``…`` when cut."""
-    if len(text) <= MAX_DESCRIPTION_CHARS:
-        return text
-    return text[: MAX_DESCRIPTION_CHARS - 1].rstrip() + "…"

@@ -1,5 +1,7 @@
 """``ReviewGraphState``: the data LangGraph passes between the review graph's nodes."""
 
+from pathlib import Path
+
 from pydantic import BaseModel, Field
 
 from models.pr_context import PRContext
@@ -20,6 +22,9 @@ class ReviewGraphState(BaseModel):
     """
 
     pr_number: int
+    #: Folder for the reviewed repo, empty until ``run_logic_reviewer`` downloads
+    #: into it; None when that failed. ``run_review`` deletes it after the run.
+    repo_folder: Path | None = None
     #: The bot's saved findings, statuses and reviewed SHAs. Empty before
     #: ``load_review_state`` and on a PR's first review.
     review_state: ReviewState = Field(default_factory=ReviewState)
@@ -32,5 +37,6 @@ class ReviewGraphState(BaseModel):
     #: Files holding a finding the re-check got no answer for.
     recheck_unanswered_files: set[str] = Field(default_factory=set)
     #: The reviewer's result; after ``dedupe_and_file_new_findings``, only the
-    #: new findings, with their stored IDs and lines.
+    #: new findings, with their stored IDs and lines; after ``run_critic``,
+    #: without the rejected ones.
     review_result: ReviewResult | None = None

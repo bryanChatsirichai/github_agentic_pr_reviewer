@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 
-from agents.llm import get_llm, llm_call_count, log_usage, resolve_model
+from agents.llm import agent_totals, get_llm, llm_call_count, log_usage, resolve_model
 
 SETTINGS = {
     "LLM_API_KEY": "test-key",
@@ -124,15 +124,17 @@ def test_an_unusable_provider_is_a_config_error_without_the_key(monkeypatch, pro
     assert error.value.__suppress_context__  # nor in a DEBUG traceback
 
 
-def test_counts_each_call_of_built_models() -> None:
-    """Every model from get_llm shares the counter llm_call_count reads."""
-    model = FakeListChatModel(responses=["a", "b"], callbacks=get_llm().callbacks)
+def test_counts_each_call_of_built_models_by_agent() -> None:
+    def model_of(agent):
+        return FakeListChatModel(responses=["a"], callbacks=get_llm(agent).callbacks)
+
     before = llm_call_count()
+    model_of("agent-a").invoke("first")
+    model_of("agent-a").invoke("second")
+    model_of("agent-b").invoke("first")
 
-    model.invoke("first")
-    model.invoke("second")
-
-    assert llm_call_count() - before == 2
+    assert (agent_totals["agent-a"].llm_calls, agent_totals["agent-b"].llm_calls) == (2, 1)
+    assert llm_call_count() - before == 3
 
 
 def test_log_usage_reports_cached_tokens_and_returns_the_input(caplog) -> None:
