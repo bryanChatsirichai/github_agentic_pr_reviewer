@@ -890,7 +890,7 @@ The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the a
 
 ### 9.5 Testing
 
-- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 516 tests as of 2026-12-19.
+- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 518 tests as of 2026-12-19.
 - Tests mirror the source tree; no `__init__.py` files (PEP 420 namespace packages, `pythonpath = ["."]`, `--import-mode=importlib`).
 - Each roadmap step closes with a live check on a real PR, recorded in the roadmap.
 

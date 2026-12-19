@@ -166,7 +166,7 @@ The reviewer can search and read the repo at the PR's head commit, so it finds b
 
 **Follow-ups:**
 
-- [ ] Lower the limits once more PRs show what is needed. Highest so far: 7 rounds and 27 lookups (PR #25).
+- [ ] Lower the limits once more PRs show what is needed. Highest so far: 10 rounds and 33 lookups (PR #25).
 - [ ] Try Google and Claude with tools.
 
 ### [ ] Step 12 — Critic (verification loop)
