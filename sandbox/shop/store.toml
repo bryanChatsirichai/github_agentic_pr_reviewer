@@ -1,0 +1,3 @@
+# Shop store, read by the deployment.
+[coupons]
+rejects_repeated_use = false
