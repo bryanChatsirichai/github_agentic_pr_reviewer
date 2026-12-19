@@ -2,7 +2,7 @@
 
 An LLM reviewer for GitHub pull requests. It remembers its earlier findings, reviews only new changes, can look up code outside the diff, double-checks its new findings with a second agent, marks the ones it can't prove, and runs as a LangGraph graph.
 
-Docs: [multi-repo setup](docs/multi-repo-integration.md) · [LLM providers](docs/llm-providers.md) · [design](docs/agentic-pr-review-system-design.v1.md) · [how it looks up code](docs/step-11/step-11-architecture.md) · [how it checks its findings](docs/step-12/step-12-architecture.md) · [how it labels them](docs/step-13/step-13-architecture.md) · [roadmap](docs/implementation-roadmap.md) · [framework decision](docs/framework-decision.md)
+Docs: [multi-repo setup](docs/multi-repo-integration.md) · [LLM providers](docs/llm-providers.md) · [design](docs/agentic-pr-review-system-design.v1.md) · [how it looks up code](docs/step-11/step-11-architecture.md) · [how it checks its findings](docs/step-12/step-12-architecture.md) · [how it labels them](docs/step-13/step-13-architecture.md) · [known issues](docs/known-issues-limits-and-solutions.md) · [roadmap](docs/implementation-roadmap.md) · [framework decision](docs/framework-decision.md)
 
 ## Use it on your repository
 
@@ -42,7 +42,7 @@ load_review_state → build_pr_context ──(nothing new)──→ end
   → judge_findings → post_summary_comment → sync_inline_threads → end
 ```
 
-The logic reviewer starts from the diff. To check who uses the changed code, it can read and search the repo at the PR's head commit ([how it works](docs/step-11/step-11-architecture.md)).
+The logic reviewer looks for logic and security bugs, starting from the diff. To check who uses the changed code, it can read and search the repo at the PR's head commit ([how it works](docs/step-11/step-11-architecture.md)).
 
 A second agent, the critic, then checks each new finding against the code ([how it works](docs/step-12/step-12-architecture.md)). Fixed rules turn its answers into labels: proven findings are marked as issues, unproven ones as suggestions, and weak or rejected ones are folded away. They also set the overall rating ([how it works](docs/step-13/step-13-architecture.md)).
 
