@@ -119,7 +119,7 @@ One review makes several LLM calls, because the reviewer can look up code before
 - **Free tiers count calls, not reviews.** Four calls use up four requests of the daily limit.
 - **Re-checks add calls:** one per earlier finding in a changed file, and one per finding a developer explained.
 - **New findings add calls:** at least two, for the critic that checks them. PR #17 was measured before the critic existed. With it, PR #21 (16 files, one new finding) took 9 calls and 231,988 input tokens, of which the critic used 4 calls and 60,278 tokens.
-- **Uncertain findings add more:** the reviewer looks up the critic's doubt and the critic checks again, at least four calls. Not measured yet.
+- **Uncertain findings add more:** the reviewer looks up the critic's doubt and the critic checks again, at least four calls. On test PR #26, one uncertain finding added 9.
 - **Caching:** repeated input costs a tenth of the normal price or less. OpenAI cached it automatically in our runs. Claude needs it switched on (`cache_control`), which this project does not do yet. Not checked for Google.
 
 ## Gateways: one key for many providers

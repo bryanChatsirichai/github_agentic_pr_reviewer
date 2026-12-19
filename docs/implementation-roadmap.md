@@ -166,12 +166,12 @@ The reviewer can search and read the repo at the PR's head commit, so it finds b
 
 **Follow-ups:**
 
-- [ ] Lower the limits once more PRs show what is needed. Highest so far: 6 rounds (PR #19) and 26 lookups (PR #21).
+- [ ] Lower the limits once more PRs show what is needed. Highest so far: 7 rounds and 27 lookups (PR #25).
 - [ ] Try Google and Claude with tools.
 
 ### [ ] Step 12 — Critic (verification loop)
 
-**Status (2026-12-19):** built and covered by offline tests. The critic ran with a real model on PR #21, where it confirmed a real bug. Not done yet: it has not rejected a finding on a real PR ("Done when"), and the loop has not run with a real model. How it works, with diagrams: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
+**Status (2026-12-19):** built and covered by offline tests. The critic ran with a real model on PR #21, where it confirmed a real bug, and the loop on test PR #26. Not done yet: it has not rejected a finding on a real PR ("Done when"), and it has not been uncertain without being told to. How it works, with diagrams: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
 
 **Goal:** Suspicious findings get challenged with evidence before reaching GitHub.
 
@@ -201,7 +201,9 @@ tests/orchestrator/test_critic.py
 
 - [ ] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
 - [ ] A second push to that PR does not report it again.
-- [ ] **The loop:** an uncertain finding goes back to the reviewer on a real PR, and the log shows `2 iterations`.
+- [x] **The loop:** test PR #26 at `de37ba2` (2026-12-19). The critic was uncertain about F010, the reviewer found the setting that answered its doubt, and the second check confirmed the bug. It took 2 iterations and 9 more LLM calls. The first "uncertain" was forced with a temporary line in the critic's prompt, on that branch only.
+- [x] **A weakness found there:** at `8019c7e` the reviewer read the setting that answered the doubt about F008, but reported nothing, because it was told to answer only doubts the code settles. It now reports every fact and the critic decides.
+- [ ] The critic is uncertain on its own on a real PR, and the loop settles the finding.
 - [ ] After about 10 real reviews with findings: how often was the critic uncertain, and how often did the second check settle it? Keep the limit at 2, or set it to 1.
 - [x] **A real bug is still reported:** PR #21 at `08829cc` (2026-12-18). F001: the tests imported a function the PR had removed. The critic confirmed it after its own lookups, naming the import. Fixed in `ab80c3a`.
 - [x] **Numbers of that run** (16 files, `gpt-6-luna`, 62 s): reviewer 5 LLM calls, 4 rounds, 26 lookups, 171,710 input tokens; critic 4 LLM calls, 2 rounds, 7 lookups, 60,278 input tokens, 8 s. Answers: 1 confirmed.
@@ -246,7 +248,7 @@ docs/step-13/
 
 ### [ ] Step 14 — Security review
 
-**Status (2026-12-19):** the prompt is updated. Not tried with a real model yet.
+**Status (2026-12-19):** the prompt is updated and has run with a real model on PRs #24, #25 and #26. Not done yet: the comparison with the old prompt (task 2).
 
 **Goal:** The existing reviewer also finds security issues.
 
@@ -262,6 +264,10 @@ docs/step-13/
 3. [ ] Only if the new prompt keeps missing security bugs, or finds fewer logic bugs: move security to its own reviewer.
 
 **Done when:** On the test PR, the new prompt reports the planted security bugs and still reports the logic bugs the old prompt finds.
+
+**Live checks:**
+
+- [x] **Planted bugs:** test PR #26 at `f22cda6`. All three security bugs (SQL injection, a missing ownership check, a card number in the log) and the wrong discount were reported, and the critic confirmed them. A stock race planted in the same PR was not reported. This was one run, and the old prompt was not run on it.
 
 ---
 

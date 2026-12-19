@@ -1,6 +1,6 @@
 # Architecture after Step 12: a critic checks the findings
 
-> **Status (2026-12-19):** built. The critic ran on a real PR (#21), where it confirmed a real bug. It has not yet rejected a finding on a real PR, and the loop has not run with a real model. The examples below are made up.
+> **Status (2026-12-19):** built. The critic ran on a real PR (#21), where it confirmed a real bug. The loop ran on test PR #26, where the critic was told to be uncertain. It has not yet rejected a finding on a real PR. The examples below are made up.
 
 > **Since Step 13** the critic only gives its answers. [The judge](../step-13/step-13-architecture.md) decides how a finding is shown and sets the overall rating.
 
@@ -79,6 +79,7 @@ Judge            F003 is shown as ❗ Issue instead of 💡 Suggestion
 ```
 
 - **The reviewer answers for or against the finding.** Its prompt says it is not defending it.
+- **It reports every fact it finds**, even one that doesn't settle the doubt, such as the value of a setting. The critic decides what it proves.
 - **The critic checks the evidence** in the code, because the reviewer can be wrong.
 - **The other answers stand.** Run 2 looks only at findings that came back with evidence.
 
@@ -137,14 +138,15 @@ The end of the log shows what each agent used and what the critic answered:
 
 ```text
 [summary] logic-reviewer: 4 LLM calls (3 lookup rounds, 12 lookups)
-[summary] critic: 6 LLM calls (2 lookup rounds, 3 lookups), 2 iterations
+[summary] critic: 6 LLM calls (2 lookup rounds, 3 lookups)
 [summary] doubt answerer: 3 LLM calls (1 lookup round, 2 lookups)
+[summary] critic iterations: 2 of 2, 1 uncertain finding checked again
 [summary] critic result: 3 findings checked: 2 confirmed, 1 rejected, 0 uncertain
 [done] exit 0 — review posted, 13 LLM calls in total
 ```
 
 - An **LLM call** is one message sent to the AI. A **lookup** is one use of a tool. A **lookup round** is one AI reply that asks for lookups, possibly several at once.
-- An **iteration** is one run of the critic: 2 when findings went through the loop. The reviewer's answers then get their own `doubt answerer` line. A skipped critic shows `[summary] critic: skipped, no new findings`.
+- An **iteration** is one run of the critic. Its line shows how many it made, the limit, and why it stopped there. The reviewer's answers in the loop get their own `doubt answerer` line. A skipped critic shows `[summary] critic: skipped, no new findings`.
 - The re-check and explanation agents get their own line when they run.
 
 Each run of the critic and of the doubt answerer has the same limits as the reviewer, counted separately: 20 rounds, 100 lookups and 60 minutes.

@@ -886,11 +886,11 @@ The re-check, the explanation judge, and the final calls of the critic and the d
 
 ### 9.4 Observability
 
-The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the audit trail survives a quieter `LOG_LEVEL`. Each graph node logs `[node-x] <name>: start` and `[node-x] <name>: done in 1.2 s`; the lines in between are that node's work, and a start without a done is the node that failed. The run ends with `[summary]` lines (each agent's LLM calls, lookup rounds and lookups, and the critic's answers) and then `[done]` or `[failed]` with the total number of LLM calls. Every agent built or skipped logs `[agent]`; every label and the overall rating log `[judge]`; every status change logs `[status]` (e.g. `[status] F001 open → resolved`, `[status] F003 open → rejected (developer)`). Tags per step are in section 7. `LOG_LEVEL=DEBUG` adds per-module detail and library logs.
+The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the audit trail survives a quieter `LOG_LEVEL`. Each graph node logs `[node-x] <name>: start` and `[node-x] <name>: done in 1.2 s`; the lines in between are that node's work, and a start without a done is the node that failed. The run ends with `[summary]` lines (each agent's LLM calls, lookup rounds and lookups, how often the critic ran and why it stopped, and its answers) and then `[done]` or `[failed]` with the total number of LLM calls. Every agent built or skipped logs `[agent]`; every label and the overall rating log `[judge]`; every status change logs `[status]` (e.g. `[status] F001 open → resolved`, `[status] F003 open → rejected (developer)`). Tags per step are in section 7. `LOG_LEVEL=DEBUG` adds per-module detail and library logs.
 
 ### 9.5 Testing
 
-- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 512 tests as of 2026-12-19.
+- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 516 tests as of 2026-12-19.
 - Tests mirror the source tree; no `__init__.py` files (PEP 420 namespace packages, `pythonpath = ["."]`, `--import-mode=importlib`).
 - Each roadmap step closes with a live check on a real PR, recorded in the roadmap.
 
@@ -942,7 +942,7 @@ One reviewer checks logic and security, both from `logic-reviewer.md`. Why not s
 | Area | Focus | Status |
 |---|---|---|
 | Logic | conditions, off-by-one, edge cases, error handling at trust boundaries, ordering, wrong assumptions, resource lifecycle | ✅ |
-| Security | injection (including XSS), access control, exposed secrets and data | 🚧 in the prompt, not tried with a real model yet |
+| Security | injection (including XSS), access control, exposed secrets and data | 🚧 found all three planted security bugs on test PR #26 |
 | Performance | expensive queries, N+1, unnecessary calls, memory, caching | 📋 after the prototype |
 
 Known vulnerabilities in dependencies are not covered: the reviewer reads the repo's code and cannot look them up. Style and test coverage are left out on purpose.
