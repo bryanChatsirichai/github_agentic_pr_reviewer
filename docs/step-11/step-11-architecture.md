@@ -87,7 +87,7 @@ The first PR #17 run (11 changed files), in the log format of Step 11 and shorte
 [tool] {"read_file": {"path": "graph/nodes.py", "start_line": 160, "line_count": 80}}
 ...
 [tool] 3 round(s), 12 lookup(s), 52 s, 86879 input tokens
-[review] 1 finding(s), rating=request_changes
+[review] 1 finding(s)
 [node-6] run_logic_reviewer: done in 53.4 s
 ...
 [done] exit 0 — review posted, 4 LLM call(s), 3 round(s), 12 lookup(s)

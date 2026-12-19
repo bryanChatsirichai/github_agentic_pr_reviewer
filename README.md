@@ -39,12 +39,12 @@ Reply in the finding's inline thread, or comment `F003: <reason>` on the PR. On 
 load_review_state → build_pr_context ──(nothing new)──→ end
   → read_review_threads → recheck_previous_findings → check_developer_explanations
   → run_logic_reviewer → dedupe_and_file_new_findings → run_critic
-  → post_summary_comment → sync_inline_threads → end
+  → judge_findings → post_summary_comment → sync_inline_threads → end
 ```
 
 The logic reviewer starts from the diff. To check who uses the changed code, it can read and search the repo at the PR's head commit ([how it works](docs/step-11/step-11-architecture.md)).
 
-A second agent, the critic, then checks each new finding against the code. The comment marks the ones it could not confirm and folds away the ones it rejected, with its reason ([how it works](docs/step-12/step-12-architecture.md)).
+A second agent, the critic, then checks each new finding against the code ([how it works](docs/step-12/step-12-architecture.md)). Fixed rules turn its answers into labels: proven findings are shown as usual, unproven ones are marked as suggestions, and weak or rejected ones are folded away. They also set the overall rating ([how it works](docs/step-13/step-13-architecture.md)).
 
 Findings are stored in a hidden block in the bot's own PR comment, not by LangGraph. This repo reviews its own PRs with [`self-review.yml`](.github/workflows/self-review.yml). Other repos call [`pr-review-reusable.yml`](.github/workflows/pr-review-reusable.yml).
 

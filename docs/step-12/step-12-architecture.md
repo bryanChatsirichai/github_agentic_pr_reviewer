@@ -2,6 +2,8 @@
 
 > **Status (2026-12-18):** built, and run on a real PR (#21), where it confirmed a real bug. It has not yet rejected a finding on a real PR. The example below is made up.
 
+> **Changed by Step 13:** the critic now only gives its answers. How a finding is shown, and the overall rating, are decided by [the judge](../step-13/step-13-architecture.md).
+
 Before Step 12 every new finding went straight to the PR, so a false alarm reached the developer too. Now a second AI agent, the critic, checks each new finding against the code first.
 
 ![Review graph after Step 12, with the inside of run_critic](step-12-architecture.png)

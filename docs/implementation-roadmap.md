@@ -1,6 +1,6 @@
 # Implementation Roadmap — Setup to Prototype
 
-> **Status:** Steps 0–11 done; Step 12's critic built and run on a real PR, a live rejection still to be seen
+> **Status:** Steps 0–11 done; Step 12's critic built and run on a real PR, a live rejection still to be seen; Step 13's judge built, not yet run on a real PR
 > **Companion to:** `agentic-pr-review-system-design.v1.md`
 > **Purpose:** Break the design into small, modular, verifiable steps. Each step is self-contained and can only depend on earlier steps. Finish a step → verify it → move on. No step requires hopping between unrelated parts of the codebase.
 
@@ -599,7 +599,7 @@ tests/orchestrator/test_critic.py
 **Tasks:**
 1. [x] Critic node: for each finding, decide `confirmed | uncertain | rejected` + reason, using tools.
 2. [ ] Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times. Decide after about 10 real reviews with findings, from how many were uncertain. The reviewer's second answer must update the filed finding, and its node must not download the repo again.
-3. [ ] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge` (`post_summary_comment` until Step 13). Until then, uncertain findings are posted with "Needs verification".
+3. [ ] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge_findings`. Until then, the judge shows uncertain findings as suggestions or weak findings (Step 13).
 4. [x] Rejected findings are kept in memory with status `rejected` (audit trail, design section 6.3), and listed only in a folded part of the comment (decided 2026-12-18, so readers can notice a wrong rejection).
 
 **Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) is listed only in the folded part of the comment, with the evidence, and stored as `rejected`.
@@ -615,24 +615,32 @@ tests/orchestrator/test_critic.py
 
 ### [ ] Step 13 — Judge + confidence policy
 
-**Goal:** Final posting decision is centralized and threshold-driven.
+**Status (2026-12-19):** built and covered by automatic tests; not yet run on a real PR. The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
+
+**Goal:** One place decides how each finding is shown and what the PR's overall rating is.
 
 **Depends on:** Step 12.
 
 **Creates:**
 
 ```text
-agents/reviewer_agents/prompts/judge.md
+orchestrator/judge.py
+tests/orchestrator/test_judge.py
+docs/step-13/
 ```
-(Plus a judge node in `graph/nodes.py`, wired in `graph/review_graph.py` between `run_critic` and `post_summary_comment`; Step 10 has no placeholder for it.)
+(Plus the `judge_findings` node between `run_critic` and `post_summary_comment`, and the fields `label` and `critic_doubt` on `StoredFinding`.)
 
 **Tasks:**
-1. Judge node: takes confirmed + uncertain findings, outputs final per-finding verdict + adjusted confidence.
-2. Confidence policy from design section 11.5 as config constants (`REPORT_THRESHOLD=0.90`, `SUGGESTION_THRESHOLD=0.75`).
-3. Rendering: ≥0.90 normal, 0.75–0.89 labeled "suggestion / needs verification", <0.75 silently recorded in memory only.
-4. Apply the policy to the inline threads from Step 9b: ≥0.90 posts a normal thread, 0.75–0.89 posts a thread labeled "suggestion / needs verification", <0.75 gets no thread (state only).
+1. [x] Judge node: labels each new finding normal, suggestion, weak or dismissed. Changed from the plan: plain code instead of an AI agent, and no adjusted confidence.
+2. [x] Rules: the critic's answer first, then the confidence (`REPORT_THRESHOLD = 0.90`, `SUGGESTION_THRESHOLD = 0.70`). Changed from the plan: 0.70 instead of 0.75.
+3. [x] Summary comment and inline comments follow the label. Changed from the plan: weak findings are in a folded list instead of hidden.
+4. [x] The judge sets the overall rating from all open findings, and the reviewer AI is no longer asked for one. Added to the plan.
 
-**Done when:** A mixed PR (one clear bug, one borderline style-adjacent issue, one vague concern) yields: one normal inline thread, one "suggestion"-labeled thread, and one finding present in memory but absent from GitHub.
+**Done when:** On a real PR, a normal finding and a suggestion have the right marks in the summary and inline comments, and a weak finding is only in the folded list. The AI can't be made to give each answer on demand, so a label that doesn't come up is accepted on the automatic tests.
+
+**Live check:**
+
+- [ ] A review on a real PR, here or in another repo, shows the labels and the overall rating properly on GitHub.
 
 ---
 
