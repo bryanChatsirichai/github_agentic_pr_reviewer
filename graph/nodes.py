@@ -212,11 +212,7 @@ def run_logic_reviewer_node(graph_state: ReviewGraphState) -> dict:
         len(tools),
     )
     review_result = reviewer_agent.review(pr_context)
-    flow.info(
-        "[review] %d finding(s), rating=%s",
-        len(review_result.findings),
-        review_result.overall_rating,
-    )
+    flow.info("[review] %d finding(s)", len(review_result.findings))
     return {"review_result": review_result, "repo_folder": repo_folder}
 
 

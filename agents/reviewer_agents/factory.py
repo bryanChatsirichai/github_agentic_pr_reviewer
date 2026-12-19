@@ -47,7 +47,7 @@ class Reviewer:
     tools: Sequence[BaseTool] = ()
 
     def review(self, context: PRContext) -> ReviewResult:
-        """Review a PR and return the verdict: overall rating + findings.
+        """Review a PR and return the findings.
 
         With tools, the model may look up other code first. If that ends in
         a provider error (rate limit, conversation too long, no tool support)
@@ -114,7 +114,7 @@ class Reviewer:
             + [
                 HumanMessage(
                     f"Your previous reply could not be parsed as a JSON object "
-                    f"with an overall_rating and a findings array: {error}. "
+                    f"with a findings array: {error}. "
                     f"Respond again with ONLY the JSON object, no prose and "
                     f"no code fences."
                 )

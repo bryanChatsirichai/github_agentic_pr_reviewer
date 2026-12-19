@@ -69,7 +69,7 @@ def stub_review(monkeypatch):
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=[make_finding()])
+            review=lambda ctx: ReviewResult(findings=[make_finding()])
         ),
     )
     monkeypatch.setattr(
@@ -118,7 +118,7 @@ def test_main_files_new_findings_into_the_posted_state(monkeypatch, stub_review)
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
+            review=lambda ctx: ReviewResult(findings=[new_issue])
         ),
     )
     fetched = []
@@ -146,9 +146,7 @@ def test_main_shows_the_stored_line_when_it_was_coerced(monkeypatch, stub_review
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(
-                overall_rating="comment", findings=[make_finding(line=0)]
-            )
+            review=lambda ctx: ReviewResult(findings=[make_finding(line=0)])
         ),
     )
 
@@ -235,7 +233,7 @@ def test_main_resolves_findings_in_deleted_files(monkeypatch, stub_review) -> No
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
             review=lambda ctx: seen.update(previous=ctx.previous_findings)
-            or ReviewResult(overall_rating="approve", findings=[])
+            or ReviewResult(findings=[])
         ),
     )
 
@@ -418,7 +416,7 @@ def test_main_gives_the_reviewer_tools_for_the_head_commit(
 
     def build(name, tools):
         seen["tools"] = [t.name for t in tools]
-        return SimpleNamespace(review=lambda ctx: ReviewResult(overall_rating="approve"))
+        return SimpleNamespace(review=lambda ctx: ReviewResult(findings=[]))
 
     monkeypatch.setattr(nodes_module, "download_reviewed_repo", download)
     monkeypatch.setattr(nodes_module, "build_reviewer", build)
@@ -555,7 +553,7 @@ def test_main_shows_previous_findings_to_the_reviewer(monkeypatch, stub_review) 
 
     def review(ctx):
         seen["previous"] = ctx.previous_findings
-        return ReviewResult(overall_rating="approve")
+        return ReviewResult(findings=[])
 
     monkeypatch.setattr(
         nodes_module, "build_reviewer", lambda name, tools: SimpleNamespace(review=review)
@@ -575,7 +573,7 @@ def test_main_fetches_each_file_with_findings_once(monkeypatch, stub_review) -> 
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=findings)
+            review=lambda ctx: ReviewResult(findings=findings)
         ),
     )
     fetched = []
@@ -601,7 +599,7 @@ def test_main_does_not_list_a_new_finding_as_previous(monkeypatch, stub_review) 
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
+            review=lambda ctx: ReviewResult(findings=[new_issue])
         ),
     )
 
@@ -626,7 +624,7 @@ def test_main_fetches_a_head_file_once_for_recheck_and_filing(monkeypatch, stub_
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
+            review=lambda ctx: ReviewResult(findings=[new_issue])
         ),
     )
     fetched = []
@@ -801,7 +799,7 @@ def test_main_resolves_the_thread_of_a_fixed_finding(monkeypatch, stub_review) -
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
+            review=lambda ctx: ReviewResult(findings=[])
         ),
     )
 
@@ -839,7 +837,7 @@ def test_main_dismisses_a_finding_explained_in_its_thread(monkeypatch, stub_revi
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
+            review=lambda ctx: ReviewResult(findings=[])
         ),
     )
 
@@ -915,7 +913,7 @@ def test_main_keeps_the_reply_when_the_token_cannot_resolve(monkeypatch, stub_re
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
+            review=lambda ctx: ReviewResult(findings=[])
         ),
     )
 
@@ -933,7 +931,7 @@ def test_main_keeps_the_reply_when_the_token_cannot_resolve(monkeypatch, stub_re
 # --- the critic ------------------------------------------------------------
 
 
-def stub_critic(monkeypatch, findings, answers, *, rating="comment", downloaded=True) -> list:
+def stub_critic(monkeypatch, findings, answers, *, downloaded=True) -> list:
     """Let the reviewer report ``findings`` and the critic give ``answers`` by
     finding ID. Returns the IDs of each critic call."""
     asked = []
@@ -951,7 +949,7 @@ def stub_critic(monkeypatch, findings, answers, *, rating="comment", downloaded=
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating=rating, findings=findings)
+            review=lambda ctx: ReviewResult(findings=findings)
         ),
     )
     return asked
@@ -1033,7 +1031,7 @@ def test_main_downloads_once_for_both_agents_and_deletes_it_at_the_end(
 
 def test_main_approves_when_the_critic_rejected_everything(monkeypatch, stub_review) -> None:
     finding = make_finding(severity=Severity.HIGH)
-    stub_critic(monkeypatch, [finding], {"F001": "rejected"}, rating="request_changes")
+    stub_critic(monkeypatch, [finding], {"F001": "rejected"})
 
     assert main(["--pr", "42", "--event", "opened"]) == 0
 

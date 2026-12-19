@@ -22,32 +22,18 @@ FINDING = {
 }
 
 
-def reply(rating="comment", findings=(FINDING,)) -> str:
-    """A full-contract reply: {"overall_rating", "findings"}."""
-    return json.dumps({"overall_rating": rating, "findings": list(findings)})
+def reply(findings=(FINDING,)) -> str:
+    """A full-contract reply: {"findings"}."""
+    return json.dumps({"findings": list(findings)})
 
 
 def test_parse_full_contract_reply() -> None:
-    result = parse_review(reply("request_changes"))
-
-    assert result.overall_rating == "request_changes"
-    assert result.findings[0].id == "F001"
+    assert parse_review(reply()).findings[0].id == "F001"
 
 
-@pytest.mark.parametrize(
-    "raw, expected_rating",
-    [
-        # Bare findings array (old contract): rating derived from severities.
-        ("[]", "approve"),
-        ("```json\n[]\n```", "approve"),
-        (json.dumps([dict(FINDING, severity="low")]), "comment"),
-        (json.dumps([dict(FINDING, severity="high")]), "request_changes"),
-        # Object without overall_rating: derived the same way.
-        (json.dumps({"findings": [FINDING]}), "comment"),
-    ],
-)
-def test_parse_derives_missing_rating(raw, expected_rating) -> None:
-    assert parse_review(raw).overall_rating == expected_rating
+def test_parse_accepts_a_bare_findings_array() -> None:
+    assert parse_review(json.dumps([FINDING])).findings[0].id == "F001"
+    assert parse_review("```json\n[]\n```").findings == []
 
 
 @pytest.mark.parametrize(
@@ -73,8 +59,7 @@ def test_parse_repairs_common_llm_quirks(raw) -> None:
         ("I found no issues, the code looks good.", "invalid JSON"),  # no payload at all
         # Code in a sentence, not an empty findings list: must not pass as clean.
         ("I checked `items[]` and get_user may crash.", "empty array inside other text"),
-        (reply("excellent"), "overall_rating must be one of"),
-        ('{"overall_rating": "approve"}', "missing required key: findings"),
+        ("{}", "missing required key: findings"),
         (reply(findings=[dict(FINDING, confidence=1.5)]), "failed validation"),
     ],
 )
@@ -98,6 +83,7 @@ def test_parse_complete_review_accepts_a_whole_review(raw) -> None:
     [
         "I checked `items[]` and get_user may crash.",
         "[]",
+        "{}",  # must not pass as a clean review
         "",
         f"Here is my review: {reply()}",
         reply()[:-5],
