@@ -40,7 +40,7 @@ General rules:
 - [x] Step 9b — Inline review threads
 - [x] Step 10 — LangGraph graph skeleton
 - [x] Step 11 — Tools layer
-- [ ] Step 12 — Critic (verification loop)
+- [x] Step 12 — Critic (verification loop)
 - [ ] Step 13 — Judge + confidence policy
 - [ ] Step 14 — Specialized reviewers
 
