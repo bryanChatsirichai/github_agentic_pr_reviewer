@@ -33,10 +33,10 @@ class DoubtAnswer(BaseModel):
 
 
 class DoubtAnswers(BaseModel):
-    """The answers; a doubt the code does not settle is left out."""
+    """The answers; a doubt without any facts about it is left out."""
 
     model_config = ConfigDict(frozen=True)
 
     answers: list[DoubtAnswer] = Field(
-        description="One entry for every doubt the code settles; empty if none."
+        description="One entry for every doubt you found facts about; empty if none."
     )

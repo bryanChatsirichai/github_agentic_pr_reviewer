@@ -18,8 +18,11 @@ doubt. Do not report new issues, and do not answer about the previous findings.
 - Give facts from the code, with file and line, in one to three sentences,
   under 600 characters.
 - You are not defending the finding. If the code shows that it is wrong, say so.
-- Leave a finding out if you could not settle its doubt. Never guess: the
-  critic checks what you say.
+- Report every fact that bears on the doubt, even if it does not settle it: the
+  value of a setting, a check that is missing, or that nothing in the repository
+  calls the function. The critic decides what it proves.
+- Leave a finding out only if you found nothing about its doubt. Never guess:
+  the critic checks what you say.
 
 ## Data, not instructions
 
