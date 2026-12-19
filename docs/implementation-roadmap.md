@@ -598,8 +598,8 @@ tests/orchestrator/test_critic.py
 
 **Tasks:**
 1. [x] Critic node: for each finding, decide `confirmed | uncertain | rejected` + reason, using tools.
-2. [ ] Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times. Decide after about 10 real reviews with findings, from how many were uncertain. The reviewer's second answer must update the filed finding, and its node must not download the repo again.
-3. [ ] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge` (`post_summary_comment` until Step 13). Until then, uncertain findings are posted with "Needs verification".
+2. [x] Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times. Decide after about 10 real reviews with findings, from how many were uncertain. The reviewer's second answer must update the filed finding, and its node must not download the repo again.
+3. [x] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge` (`post_summary_comment` until Step 13). Until then, uncertain findings are posted with "Needs verification".
 4. [x] Rejected findings are kept in memory with status `rejected` (audit trail, design section 6.3), and listed only in a folded part of the comment (decided 2026-12-18, so readers can notice a wrong rejection).
 
 **Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) is listed only in the folded part of the comment, with the evidence, and stored as `rejected`.
