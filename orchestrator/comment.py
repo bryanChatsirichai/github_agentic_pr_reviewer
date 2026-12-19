@@ -70,7 +70,7 @@ def render_comment(
     else:
         lines += [f"Found {len(findings)} issue(s):", ""]
     for f in findings:
-        mark, doubt = suggestion_marks(f)
+        mark, doubt = label_marks(f)
         lines += [
             f"### {mark}{f.id} — {f.title}",
             f"`{f.file}:{f.line}` · severity: **{f.severity}** · "
@@ -83,11 +83,11 @@ def render_comment(
     return "\n".join(lines).rstrip() + render_weak(weak) + render_dismissed(dismissed)
 
 
-def suggestion_marks(finding: StoredFinding) -> tuple[str, str]:
-    """``(title mark, line before the description)`` for a suggestion, else
-    empty. Shared with the inline comments (``orchestrator/threads.py``)."""
+def label_marks(finding: StoredFinding) -> tuple[str, str]:
+    """``(title mark, line before the description)`` for a normal finding or a
+    suggestion. Shared with the inline comments (``orchestrator/threads.py``)."""
     if finding.label != "suggestion":
-        return "", ""
+        return "❗ Issue: ", ""
     doubt = finding.critic_doubt or "not checked by the critic"
     return "💡 Suggestion: ", f"⚠️ **Needs verification:** {doubt}\n\n"
 

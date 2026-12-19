@@ -138,7 +138,7 @@ def test_main_files_new_findings_into_the_posted_state(monkeypatch, stub_review)
     assert new.snippet == "\n".join(["line"] * 7)
     assert fetched == [("src/cli.py", "headdef456")]
     # The visible comment uses the stored ID, not the LLM's F001.
-    assert "### F002 — Off-by-one in loop" in stub_review["body"]
+    assert "### ❗ Issue: F002 — Off-by-one in loop" in stub_review["body"]
 
 
 def test_main_shows_the_stored_line_when_it_was_coerced(monkeypatch, stub_review) -> None:
@@ -167,7 +167,7 @@ def test_main_does_not_refile_a_known_issue(monkeypatch, stub_review) -> None:
     state = parse_state_block(stub_review["body"])
     assert [f.id for f in state.findings] == ["F001"]
     assert state.next_id == 2  # no ID used up by the duplicate
-    assert "### F002" not in stub_review["body"]
+    assert "F002 —" not in stub_review["body"]
     # Still visible as a previous finding — never "No issues found".
     assert "- 🟡 **F001** — Missing input validation · `src/cli.py:12` · open" in stub_review["body"]
     assert "No new issues found." in stub_review["body"]
@@ -608,7 +608,7 @@ def test_main_does_not_list_a_new_finding_as_previous(monkeypatch, stub_review) 
     body = stub_review["body"]
     assert "**Previous findings (1):**" in body
     assert "**F002**" not in body
-    assert "### F002 — Off-by-one in loop" in body
+    assert "### ❗ Issue: F002 — Off-by-one in loop" in body
 
 
 def test_main_fetches_a_head_file_once_for_recheck_and_filing(monkeypatch, stub_review) -> None:
@@ -980,7 +980,7 @@ def test_main_applies_the_critics_answers(monkeypatch, stub_review, caplog) -> N
     assert "[judge] F003 → suggestion (critic: uncertain, confidence: 0.90)" in caplog.text
     assert "[judge] overall: request_changes — open: F001 normal medium, F003" in caplog.text
     shown, folded = visible(stub_review).split("<details>")
-    assert "### F001" in shown and "F002" not in shown
+    assert "### ❗ Issue: F001" in shown and "F002" not in shown
     assert shown.count("Needs verification") == 1
     assert "⚠️ **Needs verification:** why F003" in shown.split("### 💡 Suggestion: F003")[1]
     assert "**F002**" in folded and "why F002" in folded
@@ -1097,5 +1097,5 @@ def test_main_shows_findings_as_usual_without_the_critics_answer(
     assert main(["--pr", "42", "--event", "opened"]) == 0
 
     assert asked == calls
-    assert "### F001 — Missing input validation" in visible(stub_review)
+    assert "### ❗ Issue: F001 — Missing input validation" in visible(stub_review)
     assert parse_state_block(stub_review["body"]).findings[0].status is FindingStatus.OPEN

@@ -11,7 +11,7 @@ from typing import Any
 
 from models.finding import FindingStatus
 from models.stored_finding import StoredFinding
-from orchestrator.comment import suggestion_marks
+from orchestrator.comment import label_marks
 
 #: Statuses whose finding should have an open thread on its line.
 _OPEN_STATUSES = frozenset({FindingStatus.OPEN, FindingStatus.REOPENED})
@@ -225,7 +225,7 @@ def _thread_body(finding: StoredFinding) -> str:
     """The inline comment for ``finding``, starting with its marker."""
     # Title on one line: it came from an editable comment (the state block).
     title = " ".join(finding.title.split())
-    mark, doubt = suggestion_marks(finding)
+    mark, doubt = label_marks(finding)
     return "\n".join(
         [
             finding_marker(finding.id),

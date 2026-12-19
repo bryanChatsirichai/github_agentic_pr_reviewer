@@ -151,7 +151,7 @@ def test_plan_posts_an_unthreaded_open_finding_on_its_diff_line(status) -> None:
     [new] = plan.new_threads
     assert (new.finding_id, new.path, new.line) == ("F003", "src/cli.py", 12)
     assert new.body.startswith(finding_marker("F003"))
-    assert "**F003 — Missing check**" in new.body  # title kept to one line
+    assert "**❗ Issue: F003 — Missing check**" in new.body  # title kept to one line
     assert finding.description in new.body
     assert new.as_review_comment() == {
         "path": "src/cli.py", "line": 12, "side": "RIGHT", "body": new.body,

@@ -44,7 +44,7 @@ load_review_state → build_pr_context ──(nothing new)──→ end
 
 The logic reviewer starts from the diff. To check who uses the changed code, it can read and search the repo at the PR's head commit ([how it works](docs/step-11/step-11-architecture.md)).
 
-A second agent, the critic, then checks each new finding against the code ([how it works](docs/step-12/step-12-architecture.md)). Fixed rules turn its answers into labels: proven findings are shown as usual, unproven ones are marked as suggestions, and weak or rejected ones are folded away. They also set the overall rating ([how it works](docs/step-13/step-13-architecture.md)).
+A second agent, the critic, then checks each new finding against the code ([how it works](docs/step-12/step-12-architecture.md)). Fixed rules turn its answers into labels: proven findings are marked as issues, unproven ones as suggestions, and weak or rejected ones are folded away. They also set the overall rating ([how it works](docs/step-13/step-13-architecture.md)).
 
 Findings are stored in a hidden block in the bot's own PR comment, not by LangGraph. This repo reviews its own PRs with [`self-review.yml`](.github/workflows/self-review.yml). Other repos call [`pr-review-reusable.yml`](.github/workflows/pr-review-reusable.yml).
 

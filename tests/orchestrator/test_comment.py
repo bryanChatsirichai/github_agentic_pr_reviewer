@@ -16,7 +16,7 @@ def test_render_comment_lists_findings() -> None:
     assert "Files checked: src/cli.py, src/fibonacci.py" in body
     # Each finding: id/title, location, severity, confidence, description.
     assert "Found 2 issue(s):" in body
-    assert "### F002 — Missing input validation" in body
+    assert "### ❗ Issue: F002 — Missing input validation" in body
     assert "`src/cli.py:12` · severity: **medium** · confidence: 0.90" in body
     assert "argv[1] is used without checking length." in body
 
@@ -45,7 +45,7 @@ def test_render_comment_shows_previous_then_new_findings() -> None:
         "- 💬 **F002** — Missing input validation · `src/cli.py:30` · "
         "dismissed (developer explained)\n\n"
         "**New findings (1):**\n\n"
-        "### F003 — Off-by-one in loop"
+        "### ❗ Issue: F003 — Off-by-one in loop"
     ) in body
     assert "Found 1 issue(s)" not in body
 

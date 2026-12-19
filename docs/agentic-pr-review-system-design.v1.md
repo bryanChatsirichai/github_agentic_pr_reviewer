@@ -808,7 +808,7 @@ Files checked: src/JobService.java, src/JobServiceTest.java
 
 **New findings (1):**
 
-### F003 — Page size is not capped
+### ❗ Issue: F003 — Page size is not capped
 `src/JobService.java:90` · severity: **medium** · confidence: 0.88
 
 The API accepts an arbitrarily large page size. Clamp it before querying.
@@ -818,7 +818,7 @@ The API accepts an arbitrarily large page size. Clamp it before querying.
 
 - Previous findings are one line each; lists over 10 items collapse into `<details>`.
 - "No new issues found." when there is history; "No issues found. 🎉" only when nothing is known.
-- A suggestion is marked 💡 with a "Needs verification" line. Open weak findings, and new ones the critic rejected, are in folded lists at the end.
+- A new normal finding is marked ❗ Issue, a suggestion 💡 Suggestion with a "Needs verification" line. Open weak findings, and new ones the critic rejected, are in folded lists at the end.
 - **"Overall"** is set by the judge from all open findings, new and earlier (section 11.5). It says `approve` only when nothing but weak findings is open.
 
 ---

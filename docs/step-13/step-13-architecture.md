@@ -48,8 +48,8 @@ How sure are we that it is real? The critic's answer comes first. The confidence
 
 | Label | Summary comment | Inline comment |
 |---|---|---|
-| normal | as before | yes |
-| suggestion | marked 💡, with a ⚠️ line | yes, with the same marks |
+| normal | marked ❗ Issue | yes, with the same mark |
+| suggestion | marked 💡 Suggestion, with a ⚠️ line | yes, with the same marks |
 | weak | folded list | no |
 | dismissed | folded list, as before | no |
 
@@ -136,7 +136,7 @@ F004 Divides by zero           high      0.97        rejected    dismissed
 ```text
 Overall: request_changes                        (because of F001)
 
-F001 — Crashes if user is None
+❗ Issue: F001 — Crashes if user is None
 
 💡 Suggestion: F002 — Email may send twice
 ⚠️ Needs verification: can't tell if the retry runs after a successful send
@@ -174,7 +174,7 @@ The log shows how each decision was made:
 | Critic | `graph/nodes.py` · `run_critic_node` | Only returns its answers, in `critic_answers` |
 | Saved finding | `models/stored_finding.py` | New fields `label` and `critic_doubt` |
 | Reviewer's form | `models/review_result.py`, `logic-reviewer.md` | No longer asks for an overall rating |
-| Summary comment | `orchestrator/comment.py` | The 💡 mark, the ⚠️ line and the folded list of weak findings |
+| Summary comment | `orchestrator/comment.py` | The ❗ and 💡 marks, the ⚠️ line and the folded list of weak findings |
 | Inline comments | `orchestrator/threads.py` | The same marks; none for a weak finding |
 
 Worth knowing before changing this code:
