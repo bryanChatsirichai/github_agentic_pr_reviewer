@@ -23,15 +23,6 @@ settings from a different repo.
 **One file:** [`.github/workflows/self-review.yml`](../.github/workflows/self-review.yml)
 in the reviewer repo.
 
-```mermaid
-flowchart TB
-    A["① PR opened or new commit<br/>in the reviewer repo"]
-    B["② self-review.yml<br/>• checks out the PR's own code<br/>• reads the reviewer repo's variables + secrets"]
-    C["③ Runs the reviewer"]
-    D["④ Review comment on the PR"]
-    A --> B --> C --> D
-```
-
 It checks out the PR's own code, so a PR that changes the reviewer is reviewed
 by its own changes.
 
@@ -155,31 +146,6 @@ variables too. Most fork users can skip this.
 
 ## A. Owner setup
 
-How a review runs:
-
-```mermaid
-flowchart TB
-    subgraph target ["Your target repo (e.g. chrome_operaGX_sidebar_extension)"]
-        direction TB
-        T1["① A PR is opened, reopened,<br/>or gets a new commit"]
-        T2["② pr-review.yml starts<br/>and reads the API key secret"]
-        T6["⑥ The review comment<br/>appears on the PR"]
-    end
-
-    subgraph reviewer ["This repo: bryanChatsirichai/github_agentic_pr_reviewer (public)"]
-        direction TB
-        R3["③ pr-review-reusable.yml<br/>is called"]
-        R4["④ Checks out the reviewer<br/>code from main"]
-        R5["⑤ Runs the review<br/>(LLM + GitHub API)"]
-    end
-
-    T1 --> T2
-    T2 -- "uses: …@main" --> R3
-    R3 --> R4
-    R4 --> R5
-    R5 -- "target repo's GITHUB_TOKEN" --> T6
-```
-
 ### Once, in the reviewer repo
 
 1. **Keep the repo public.** The reusable workflow downloads its own code using
@@ -228,33 +194,9 @@ flowchart TB
 
 ## B. Fork setup
 
-How a review runs (the two *edited* boxes are the only changes you make):
-
-```mermaid
-flowchart TB
-    UP["Upstream: bryanChatsirichai/github_agentic_pr_reviewer"]
-
-    subgraph target ["Your target repo"]
-        direction TB
-        T1["① A PR is opened, reopened,<br/>or gets a new commit"]
-        T2["② pr-review.yml starts<br/>and reads your API key secret<br/><i>edited: uses: points at your fork</i>"]
-        T6["⑥ The review comment<br/>appears on the PR"]
-    end
-
-    subgraph fork ["Your fork: your-name/github_agentic_pr_reviewer (public)"]
-        direction TB
-        R3["③ pr-review-reusable.yml<br/>is called<br/><i>edited: checkout points at your fork</i>"]
-        R4["④ Checks out the reviewer<br/>code from your fork's main"]
-        R5["⑤ Runs the review<br/>(LLM + GitHub API)"]
-    end
-
-    UP -. "Sync fork, when you choose" .-> fork
-    T1 --> T2
-    T2 -- "uses: your-name/…@main" --> R3
-    R3 --> R4
-    R4 --> R5
-    R5 -- "target repo's GITHUB_TOKEN" --> T6
-```
+A review runs as in [Flow 2](#flow-2-another-repo-calls-the-reviewer), with your fork as the reviewer repo.
+You change two lines: `repository:` in your fork's reusable workflow (step 1), and `uses:` in each target
+repo's caller workflow (step 2).
 
 ### Step 1: Fork the reviewer (once)
 
@@ -367,6 +309,3 @@ PRs from outsiders.
 | Cost | One review makes several LLM calls: the last log line shows how many. See [`llm-providers.md`](llm-providers.md#cost-reference). |
 | Upgrade timing | Target repos always run the reviewer repo's `main`. To control upgrades, replace `@main` in `uses:` *and* `ref: main` in the reusable checkout with the same tag or commit SHA. |
 | Manual run | The **Run workflow** button only appears once the file is on the target repo's default branch. A manual run has no PR, so it only runs a smoke test that checks the GitHub token and the API key. |
-| On/off | Set the target repo's `PR_REVIEW_ENABLED` variable to `on`. Unset or anything else means off (job skipped). Repos that copied the template before this switch existed keep running until they copy the new template. |
-| Debug logs | Set the target repo's `LOG_LEVEL` variable to `DEBUG`. Unset means INFO. |
-| Why two workflow files | The reviewer repo reviews itself with `self-review.yml`, because it runs the reviewer code from the PR, so a change to the reviewer is tested on itself. It serves other repos with `pr-review-reusable.yml`, which always runs `main`. |

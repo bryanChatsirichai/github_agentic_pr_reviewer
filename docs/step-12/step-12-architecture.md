@@ -2,19 +2,30 @@
 
 > **Status (2026-12-18):** built, and run on a real PR (#21), where it confirmed a real bug. It has not yet rejected a finding on a real PR. The example below is made up.
 
-> **Since Step 13** the critic only gives its answers. [The judge](../step-13/step-13-architecture.md) decides how a finding is shown and sets the overall rating. The picture shows the graph before that.
+> **Since Step 13** the critic only gives its answers. [The judge](../step-13/step-13-architecture.md) decides how a finding is shown and sets the overall rating.
 
 Before Step 12 every new finding went straight to the PR, so a false alarm reached the developer too. Now a second AI agent, the critic, checks each new finding against the code first.
 
-![Review graph after Step 12, with the inside of run_critic](step-12-architecture.png)
+```mermaid
+flowchart TD
+    DL["Use the download of my-app<br/>made by run_logic_reviewer"] --> AI["AI reads the diff, the new findings<br/>and any lookup results"]
+    AI --> Q{"AI decides:<br/>look something up?"}
+    Q -->|yes| T["Our code runs the tools<br/>search_code · read_file · list_files"]
+    T -->|results| AI
+    Q -->|"no, or a limit is reached"| F["AI fills in the form<br/>an answer and a reason per finding"]
+    F --> J["judge_findings<br/>decides how each finding is shown"]
 
-The graph has one new node, `run_critic`. Green is new in Step 12, and grey is existing code. Amber is the AI's decision, or an uncertain finding. Blue happens before the graph starts. `my-app` stands for the repo being reviewed.
+    classDef ai fill:#fff4d6,stroke:#c99a1d,color:#5a4300
+    class AI,Q,F ai
+```
+
+Everything above `judge_findings` happens inside one graph node, `run_critic`. Amber boxes use AI. `my-app` stands for the repo being reviewed.
 
 ## Where the critic sits
 
 ```text
 Before     run_logic_reviewer → dedupe_and_file_new_findings → post_summary_comment
-Now        run_logic_reviewer → dedupe_and_file_new_findings → run_critic → post_summary_comment
+Now        run_logic_reviewer → dedupe_and_file_new_findings → run_critic → judge_findings → post_summary_comment
 ```
 
 - **After** `dedupe_and_file_new_findings`: repeats are already gone, so the critic checks each bug once, and every finding has its official ID.
