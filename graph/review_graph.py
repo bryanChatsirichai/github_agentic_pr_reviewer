@@ -88,13 +88,9 @@ from graph.nodes import (
     run_logic_reviewer_node,
     sync_inline_threads_node,
 )
+from review_limits import MAX_REVIEW_ITERATIONS
 
 flow = logging.getLogger("pr-reviewer.flow")
-
-#: How often the critic may run in one review. 1 turns the loop off: findings
-#: it is uncertain about then go straight to the judge. Every extra run costs a
-#: reviewer and a critic conversation, but only when a finding is uncertain.
-MAX_REVIEW_ITERATIONS = 2
 
 #: In run order: the position is the number in the node's ``[node-x]`` log lines.
 NODES: list[tuple[str, Callable[[ReviewGraphState], dict]]] = [

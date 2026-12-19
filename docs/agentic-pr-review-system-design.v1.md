@@ -235,7 +235,7 @@ Every module uses the Pydantic contracts in `models/` (section 6.1); that depend
 | Module | Responsibility |
 |---|---|
 | `orchestrator/main.py` | Entry point (`--pr`, `--event`), the config check, starting the review graph (`run_review`), and mapping fatal errors to exit code 1 |
-| `graph/review_graph.py` | The review run as a LangGraph graph: `build_review_graph` (nodes, edges, the noop branch, the critic's loop and its limit), and each node's `[node-x]` start and done log lines. Its module docstring maps each node to its log tags (section 11.3) |
+| `graph/review_graph.py` | The review run as a LangGraph graph: `build_review_graph` (nodes, edges, the noop branch, the critic's loop), and each node's `[node-x]` start and done log lines. Its module docstring maps each node to its log tags (section 11.3) |
 | `graph/nodes.py` | The 12 nodes, in run order, plus their helpers (section 7) |
 | `graph/graph_state.py` | `ReviewGraphState`: the data LangGraph passes between nodes during one run |
 | `graph/draw_graph.py` | `python -m graph.draw_graph`: saves the compiled graph as Mermaid source and a PNG (rendered by mermaid.ink), with notes on each node's AI agent and its use of the downloaded repo. Tests compare those notes with the code |
@@ -255,6 +255,7 @@ Every module uses the Pydantic contracts in `models/` (section 6.1); that depend
 | `agents/tool_loop.py` | `look_up_code`: runs the model's lookups until it answers or reaches a limit |
 | `agents/structured.py` | `ask_structured`: one question, one small JSON object, retried once; None on failure |
 | `agents/reviewer_agents/` | `build_reviewer` binds a prompt file and the tools to the model; `Reviewer.review` runs the lookups, then adds text repair (`parser.py`), one retry and the fallback to the diff alone |
+| `review_limits.py` | The numbers to tune: the critic's loop, the lookup limits and the label thresholds |
 | `models/` | Pydantic contracts (section 6.1) |
 | `templates/pr-review.yml` | The caller workflow to copy into a target repo (section 4) |
 | `tests/` | Offline tests, mirroring the source tree (section 9.5) |
@@ -1019,7 +1020,7 @@ There are no GitHub tools, and GitHub writes stay orchestrator-only permanently.
 
 **The critic checks the new findings.** `run_critic` gives all of them to the critic, which can use the Step 11 tools. It answers confirmed, uncertain or rejected, with a reason.
 
-**Uncertain findings go back to the reviewer.** `answer_critic_doubts` looks up the critic's doubts, and the critic checks those findings again with the evidence. `MAX_REVIEW_ITERATIONS` in `graph/review_graph.py` is how often the critic may run: 2 today, and 1 turns the loop off. How both work, with diagrams and an example: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
+**Uncertain findings go back to the reviewer.** `answer_critic_doubts` looks up the critic's doubts, and the critic checks those findings again with the evidence. `MAX_REVIEW_ITERATIONS` in `review_limits.py` is how often the critic may run: 2 today, and 1 turns the loop off. How both work, with diagrams and an example: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
 
 **The judge decides how findings are shown.** `judge_findings` is plain code. It labels each new finding from the critic's answer, and uses the reviewer's confidence only when the critic can't settle it: **normal** (marked ❗ Issue), **suggestion** (marked 💡 Suggestion), **weak** (folded list, no inline comment) or **dismissed**. It also rates the PR from all open findings. The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
 

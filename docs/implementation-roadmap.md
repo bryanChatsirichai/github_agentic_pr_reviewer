@@ -192,7 +192,7 @@ tests/orchestrator/test_critic.py
 **Tasks:**
 1. [x] Critic node: for each finding, decide `confirmed | uncertain | rejected` + reason, using tools.
 2. [x] Loop: uncertain findings go back to the reviewer with the critic's doubt, and the critic checks them again with the evidence. Changed from the plan: the reviewer answers in a small node of its own, not in `run_logic_reviewer`, where dedupe would drop the second answer as a repeat.
-3. [x] Limit: the critic runs at most `MAX_REVIEW_ITERATIONS` times, set to 2 in `graph/review_graph.py`. Set it to 1 to turn the loop off. Changed from the plan: 2 instead of 3, and built without waiting for 10 real reviews.
+3. [x] Limit: the critic runs at most `MAX_REVIEW_ITERATIONS` times, set to 2 in `review_limits.py`. Set it to 1 to turn the loop off. Changed from the plan: 2 instead of 3, and built without waiting for 10 real reviews.
 4. [x] Rejected findings are kept in memory with status `rejected` (audit trail, design section 6.3), and listed only in a folded part of the comment (decided 2026-12-18, so readers can notice a wrong rejection).
 
 **Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) is listed only in the folded part of the comment, with the evidence, and stored as `rejected`.

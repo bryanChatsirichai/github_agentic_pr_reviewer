@@ -27,6 +27,8 @@ There is no default model: see [LLM providers](docs/llm-providers.md) for help c
 
 Reviews are **off by default**. Any value other than `on` disables them, including unset, `off`, `true` and `1`. A *secret* named `PR_REVIEW_ENABLED` also leaves them off, because GitHub doesn't allow secrets in `if:` conditions. To pause reviews, set the variable to `off`.
 
+Other numbers, such as how often the critic may run and how much code an agent may look up, are in [`review_limits.py`](review_limits.py). They apply to every repo that uses this reviewer.
+
 ## Dismissing a finding
 
 Reply in the finding's inline thread, or comment `F003: <reason>` on the PR. On the next run with new code, the bot dismisses the finding if the explanation holds up. Only the PR author and collaborators can dismiss findings. See the [design doc, §8.3](docs/agentic-pr-review-system-design.v1.md#83-developer-explanations-orchestratorexplanationspy).

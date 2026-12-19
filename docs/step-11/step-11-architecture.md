@@ -84,7 +84,7 @@ Every round sends the whole conversation again, so rounds cost more than lookups
 | Lookups, in total | 100 |
 | Time | 60 minutes |
 
-These are a safety stop, set high for the prototype. Choose lower values in `agents/tool_loop.py` from what the logs show.
+These are a safety stop, set high for the prototype. Choose lower values in `review_limits.py` from what the logs show.
 
 ## In the logs
 

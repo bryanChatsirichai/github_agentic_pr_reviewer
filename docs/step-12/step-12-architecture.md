@@ -82,7 +82,7 @@ Judge            F003 is shown as ❗ Issue instead of 💡 Suggestion
 - **The critic checks the evidence** in the code, because the reviewer can be wrong.
 - **The other answers stand.** Run 2 looks only at findings that came back with evidence.
 
-`MAX_REVIEW_ITERATIONS` in `graph/review_graph.py` is how often the critic may run in one review:
+`MAX_REVIEW_ITERATIONS` in `review_limits.py` is how often the critic may run in one review:
 
 | Value | Meaning |
 |---|---|
@@ -114,7 +114,7 @@ A rejected finding does not count towards the overall rating. On later pushes, a
 | Critic (new) | `orchestrator/critic.py` | Asks the AI |
 | Instructions (new) | `agents/reviewer_agents/prompts/critic.md` | Tells the AI how to check, and when it may reject |
 | Form (new) | `models/critic_verdict.py` | `finding_id`, `answer`, `reason` |
-| Loop (new) | `graph/review_graph.py` · `route_after_critic`, `route_after_doubts` | Decides whether findings go back, and holds the limit |
+| Loop (new) | `graph/review_graph.py` · `route_after_critic`, `route_after_doubts` | Decides whether findings go back. The limit is in `review_limits.py` |
 | Doubts node (new) | `graph/nodes.py` · `answer_critic_doubts_node` | Sends the uncertain findings to the reviewer |
 | Reviewer's answers (new) | `orchestrator/critic.py` · `DoubtAnswerer`, `answer-critic-doubts.md`, `models/doubt_answer.py` | Looks up the doubts and returns `finding_id` and `evidence` |
 | Folded list (new) | `orchestrator/comment.py` · `render_dismissed` | Lists what the critic rejected |
