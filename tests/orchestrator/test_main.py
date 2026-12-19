@@ -446,9 +446,11 @@ def test_main_logs_when_each_node_starts_and_finishes(stub_review, caplog) -> No
     assert lines[-1] == "[node-12] sync_inline_threads: done"
 
 
-def stub_totals(monkeypatch, agents, iterations=0, **answers) -> None:
+def stub_totals(monkeypatch, agents, iterations=0, checked_again=0, **answers) -> None:
     monkeypatch.setattr(main_module.llm, "agent_totals", agents)
-    monkeypatch.setattr(main_module, "critic_totals", lambda: (iterations, Counter(answers)))
+    monkeypatch.setattr(
+        main_module, "critic_totals", lambda: (iterations, Counter(answers), checked_again)
+    )
 
 
 def summary_lines(caplog) -> list[str]:
@@ -465,7 +467,7 @@ def test_main_ends_with_the_totals_of_the_run(
         "logic-reviewer": AgentTotals(llm_calls=4, lookup_rounds=3, lookups=12),
         "critic": AgentTotals(llm_calls=3, lookup_rounds=1, lookups=2),
     }
-    stub_totals(monkeypatch, agents, 1, confirmed=1, uncertain=1)
+    stub_totals(monkeypatch, agents, 1, confirmed=1, rejected=1)
     if provider_fails:
         def fail(ctx):
             raise ModelRateLimitError("slow down")
@@ -479,8 +481,9 @@ def test_main_ends_with_the_totals_of_the_run(
     assert summary_lines(caplog) == [
         "re-check: 1 LLM call",
         "logic-reviewer: 4 LLM calls (3 lookup rounds, 12 lookups)",
-        "critic: 3 LLM calls (1 lookup round, 2 lookups), 1 iteration",
-        "critic result: 2 findings checked: 1 confirmed, 0 rejected, 1 uncertain",
+        "critic: 3 LLM calls (1 lookup round, 2 lookups)",
+        "critic iterations: 1 of 2, no uncertain findings",
+        "critic result: 2 findings checked: 1 confirmed, 1 rejected, 0 uncertain",
     ]
     last = caplog.records[-1].getMessage()
     assert last.startswith(tag)
@@ -490,9 +493,27 @@ def test_main_ends_with_the_totals_of_the_run(
 def test_main_summary_counts_findings_without_an_answer(monkeypatch, stub_review, caplog) -> None:
     stub_totals(monkeypatch, {}, 1, **{"no answer": 1})
     main(["--pr", "42", "--event", "opened"])
-    assert summary_lines(caplog) == [
+    assert summary_lines(caplog)[-1] == (
         "critic result: 1 finding checked: 0 confirmed, 0 rejected, 0 uncertain, 1 no answer"
-    ]
+    )
+
+
+@pytest.mark.parametrize(
+    "limit, iterations, checked_again, answers, expected",
+    [
+        (2, 1, 0, {"confirmed": 7}, "1 of 2, no uncertain findings"),
+        (2, 2, 1, {"confirmed": 1}, "2 of 2, 1 uncertain finding checked again"),
+        (2, 1, 0, {"uncertain": 2}, "1 of 2, the reviewer found nothing about the doubts"),
+        (1, 1, 0, {"uncertain": 1}, "1 of 1, the loop is off"),
+    ],
+)
+def test_main_summary_says_how_often_the_critic_ran_and_why(
+    monkeypatch, stub_review, caplog, limit, iterations, checked_again, answers, expected
+) -> None:
+    monkeypatch.setattr(main_module, "MAX_REVIEW_ITERATIONS", limit)
+    stub_totals(monkeypatch, {}, iterations, checked_again, **answers)
+    main(["--pr", "42", "--event", "opened"])
+    assert f"critic iterations: {expected}" in summary_lines(caplog)
 
 
 @pytest.mark.parametrize(

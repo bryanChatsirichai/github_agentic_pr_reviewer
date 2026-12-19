@@ -24,6 +24,7 @@ from tests.helpers import (
 def no_totals_yet(monkeypatch) -> None:
     monkeypatch.setattr(critic_module, "_iterations", 0)
     monkeypatch.setattr(critic_module, "_answers", {})
+    monkeypatch.setattr(critic_module, "_checked_again", set())
 
 
 def verdict(
@@ -70,7 +71,7 @@ def test_check_answers_from_its_lookups() -> None:
     llm = FakeChatModel(lookup_request("get_user"), AIMessage("done"), form=review(*answers))
 
     assert check(llm, "F002", "F003") == {"F002": answers[0], "F003": answers[1]}
-    assert critic_totals() == (1, Counter(confirmed=1, rejected=1))
+    assert critic_totals() == (1, Counter(confirmed=1, rejected=1), 0)
 
     asked = llm.calls[0][1].content
     assert make_context().diff.splitlines()[0] in asked
@@ -90,7 +91,7 @@ def test_an_answer_without_a_reason_counts_as_no_answer() -> None:
     # Otherwise a finding could be rejected without any proof.
     form = review(verdict("rejected", " \n"), verdict("rejected", finding_id="F002"))
     assert set(check(FakeChatModel(AIMessage("done"), form=form), "F001", "F002")) == {"F002"}
-    assert critic_totals() == (1, Counter({"no answer": 1, "rejected": 1}))
+    assert critic_totals() == (1, Counter({"no answer": 1, "rejected": 1}), 0)
 
 
 @pytest.mark.parametrize(
@@ -105,7 +106,7 @@ def test_an_answer_without_a_reason_counts_as_no_answer() -> None:
 def test_a_failure_gives_no_verdicts(llm, caplog) -> None:
     assert check(llm, "F001") == {}
     assert "[critic]" in caplog.text
-    assert critic_totals() == (1, Counter({"no answer": 1}))  # it cost calls too
+    assert critic_totals() == (1, Counter({"no answer": 1}), 0)  # it cost calls too
 
 
 # --- a second check, after the reviewer answered the critic's doubt ----------
@@ -127,7 +128,7 @@ def test_a_second_check_shows_the_doubt_and_the_evidence() -> None:
 def test_a_failed_second_check_keeps_the_first_answer_in_the_totals() -> None:
     check(FakeChatModel(AIMessage("done"), form=review(verdict("uncertain"))), "F001")
     assert check(FakeChatModel(ValueError("request too large")), "F001") == {}
-    assert critic_totals() == (2, Counter(uncertain=1))
+    assert critic_totals() == (2, Counter(uncertain=1), 1)
 
 
 # --- DoubtAnswerer.answer ----------------------------------------------------

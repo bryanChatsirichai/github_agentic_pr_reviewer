@@ -28,6 +28,7 @@ from graph.review_graph import build_review_graph
 from models.review_result import ReviewResult
 from orchestrator.critic import critic_totals
 from orchestrator.memory import StateTooLargeError
+from review_limits import MAX_REVIEW_ITERATIONS
 
 load_dotenv()
 
@@ -97,20 +98,29 @@ def run_review(pr_number: int) -> ReviewResult | None:
 
 
 def _log_summary(result: ReviewResult | None) -> None:
-    """Log what each agent used and what the critic answered.
+    """Log what each agent used, how often the critic ran and what it answered.
 
     ``result`` is None when the run failed or had nothing new to review.
     """
-    iterations, answers = critic_totals()
+    iterations, answers, checked_again = critic_totals()
     for agent, used in llm.agent_totals.items():
         line = _count(used.llm_calls, "LLM call")
         if used.lookup_rounds:
             rounds, lookups = _count(used.lookup_rounds, "lookup round"), _count(used.lookups, "lookup")
             line += f" ({rounds}, {lookups})"
-        if agent == "critic":
-            line += f", {_count(iterations, 'iteration')}"
         flow.info("[summary] %s: %s", agent, line)
     if iterations:
+        if checked_again:
+            why = f"{_count(checked_again, 'uncertain finding')} checked again"
+        elif not answers["uncertain"]:
+            why = "no uncertain findings"
+        elif MAX_REVIEW_ITERATIONS == 1:
+            why = "the loop is off"
+        else:
+            why = "the reviewer found nothing about the doubts"
+        flow.info(
+            "[summary] critic iterations: %d of %d, %s", iterations, MAX_REVIEW_ITERATIONS, why
+        )
         shown = ["confirmed", "rejected", "uncertain"]
         if "no answer" in answers:
             shown.append("no answer")

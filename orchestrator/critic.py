@@ -36,15 +36,17 @@ __all__ = ["Critic", "DoubtAnswerer", "build_critic", "build_doubt_answerer", "c
 T = TypeVar("T", bound=BaseModel)
 
 #: For the run summary: how often the critic ran in this process (one review
-#: run), and its latest answer by finding ID.
+#: run), its latest answer by finding ID, and the findings it checked again.
 _iterations = 0
 _answers: dict[str, str] = {}
+_checked_again: set[str] = set()
 
 
-def critic_totals() -> tuple[int, Counter[str]]:
-    """How often the critic ran, failed runs included, and how many findings
-    got each answer (``no answer`` for those without one)."""
-    return _iterations, Counter(_answers.values())
+def critic_totals() -> tuple[int, Counter[str], int]:
+    """How often the critic ran, failed runs included; how many findings got
+    each answer (``no answer`` for those without one); and how many findings it
+    checked more than once."""
+    return _iterations, Counter(_answers.values()), len(_checked_again)
 
 
 @dataclass(frozen=True)
@@ -100,7 +102,10 @@ class Critic(_LookupAgent):
         global _iterations
         _iterations += 1
         for finding in findings:
-            _answers.setdefault(finding.id, "no answer")  # an earlier answer still stands
+            if finding.id in _answers:
+                _checked_again.add(finding.id)  # its earlier answer stands until a new one
+            else:
+                _answers[finding.id] = "no answer"
         review = self._look_up_and_fill_in(
             CriticReview,
             context,
