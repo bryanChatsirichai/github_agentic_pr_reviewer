@@ -66,9 +66,10 @@ class StoredFinding(BaseModel):
     """One finding as kept in the state block.
 
     Carries the same core fields as ``Finding`` (the LLM's output), plus
-    three that only the orchestrator may fill in:
+    some that only the orchestrator may fill in, such as:
 
     - ``rejected_by`` — who dismissed the finding;
+    - ``label`` — how it is shown on the PR;
     - ``snippet`` — the code the finding points at;
     - ``thread_id`` — its inline review thread on GitHub.
 
@@ -107,9 +108,8 @@ class StoredFinding(BaseModel):
 
     description: str = Field(max_length=MAX_DESCRIPTION_CHARS)
 
-    #: Reviewer certainty in [0.0, 1.0]. Kept for the Step 13 policy on
-    #: later runs: below-threshold findings are stored but never posted, and
-    #: 0.75–0.89 "suggestions" keep their label when listed again.
+    #: Reviewer certainty in [0.0, 1.0]. The judge uses it when the critic
+    #: could not settle the finding.
     confidence: float = Field(ge=0.0, le=1.0)
 
     # --- Orchestrator-only ----------------------------------------------
@@ -131,6 +131,13 @@ class StoredFinding(BaseModel):
     #: or the critic's reason. Shown in the comment so other readers see
     #: why without the CI log.
     rejection_reason: str = Field(default="", max_length=MAX_REJECTION_REASON_CHARS)
+
+    #: How the finding is shown (``orchestrator/judge.py``). Set once, when it
+    #: is filed. Findings saved before labels existed load as ``normal``.
+    label: Literal["normal", "suggestion", "weak"] = "normal"
+
+    #: Why the critic was uncertain; "" when it was not.
+    critic_doubt: str = Field(default="", max_length=MAX_REJECTION_REASON_CHARS)
 
     @model_validator(mode="after")
     def _check_status(self) -> "StoredFinding":

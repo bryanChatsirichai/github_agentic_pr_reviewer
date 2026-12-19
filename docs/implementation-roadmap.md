@@ -1,6 +1,6 @@
 # Implementation Roadmap — Setup to Prototype
 
-> **Status:** Steps 0–11 done; Step 12's critic built and run on a real PR, a live rejection still to be seen
+> **Status:** Steps 0–11 done; Step 12's critic built and run on a real PR, a live rejection still to be seen; Step 13's judge built and run on real PRs, some marks still to be seen
 > **Companion to:** `agentic-pr-review-system-design.v1.md`
 > **Purpose:** Break the design into small, modular, verifiable steps. Each step is self-contained and can only depend on earlier steps. Finish a step → verify it → move on. No step requires hopping between unrelated parts of the codebase.
 
@@ -40,7 +40,7 @@ General rules:
 - [x] Step 9b — Inline review threads
 - [x] Step 10 — LangGraph graph skeleton
 - [x] Step 11 — Tools layer
-- [x] Step 12 — Critic (verification loop)
+- [ ] Step 12 — Critic (verification loop)
 - [ ] Step 13 — Judge + confidence policy
 - [ ] Step 14 — Specialized reviewers
 
@@ -598,16 +598,16 @@ tests/orchestrator/test_critic.py
 
 **Tasks:**
 1. [x] Critic node: for each finding, decide `confirmed | uncertain | rejected` + reason, using tools.
-2. [x] Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times. Decide after about 10 real reviews with findings, from how many were uncertain. The reviewer's second answer must update the filed finding, and its node must not download the repo again.
-3. [x] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge` (`post_summary_comment` until Step 13). Until then, uncertain findings are posted with "Needs verification".
+2. [ ] Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times. Decide after about 10 real reviews with findings, from how many were uncertain. The reviewer's second answer must update the filed finding, and its node must not download the repo again.
+3. [ ] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge_findings`. Until then, the judge shows uncertain findings as suggestions or weak findings (Step 13).
 4. [x] Rejected findings are kept in memory with status `rejected` (audit trail, design section 6.3), and listed only in a folded part of the comment (decided 2026-12-18, so readers can notice a wrong rejection).
 
 **Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) is listed only in the folded part of the comment, with the evidence, and stored as `rejected`.
 
 **Live checks:**
 
-- [x] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
-- [x] A second push to that PR does not report it again.
+- [ ] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
+- [ ] A second push to that PR does not report it again.
 - [x] **A real bug is still reported:** PR #21 at `08829cc` (2026-12-18). F001: the tests imported a function the PR had removed. The critic confirmed it after its own lookups, naming the import. Fixed in `ab80c3a`.
 - [x] **Numbers of that run** (16 files, `gpt-6-luna`, 62 s): reviewer 5 LLM calls, 4 rounds, 26 lookups, 171,710 input tokens; critic 4 LLM calls, 2 rounds, 7 lookups, 60,278 input tokens, 8 s. Answers: 1 confirmed.
 
@@ -615,24 +615,37 @@ tests/orchestrator/test_critic.py
 
 ### [ ] Step 13 — Judge + confidence policy
 
-**Goal:** Final posting decision is centralized and threshold-driven.
+**Status (2026-12-19):** built, covered by automatic tests and run with a real model on PRs #22 and #23. Not done yet: some marks have not been seen on GitHub (last live check). The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
+
+**Goal:** One place decides how each finding is shown and what the PR's overall rating is.
 
 **Depends on:** Step 12.
 
 **Creates:**
 
 ```text
-agents/reviewer_agents/prompts/judge.md
+orchestrator/judge.py
+tests/orchestrator/test_judge.py
+docs/step-13/
 ```
-(Plus a judge node in `graph/nodes.py`, wired in `graph/review_graph.py` between `run_critic` and `post_summary_comment`; Step 10 has no placeholder for it.)
+(Plus the `judge_findings` node between `run_critic` and `post_summary_comment`, and the fields `label` and `critic_doubt` on `StoredFinding`.)
 
 **Tasks:**
-1. Judge node: takes confirmed + uncertain findings, outputs final per-finding verdict + adjusted confidence.
-2. Confidence policy from design section 11.5 as config constants (`REPORT_THRESHOLD=0.90`, `SUGGESTION_THRESHOLD=0.75`).
-3. Rendering: ≥0.90 normal, 0.75–0.89 labeled "suggestion / needs verification", <0.75 silently recorded in memory only.
-4. Apply the policy to the inline threads from Step 9b: ≥0.90 posts a normal thread, 0.75–0.89 posts a thread labeled "suggestion / needs verification", <0.75 gets no thread (state only).
+1. [x] Judge node: labels each new finding normal, suggestion, weak or dismissed. Changed from the plan: plain code instead of an AI agent, and no adjusted confidence.
+2. [x] Rules: the critic's answer first, then the confidence (`REPORT_THRESHOLD = 0.90`, `SUGGESTION_THRESHOLD = 0.70`). Changed from the plan: 0.70 instead of 0.75.
+3. [x] Summary comment and inline comments follow the label: ❗ Issue for normal, 💡 Suggestion, and a folded list for weak. Changed from the plan: weak findings are folded instead of hidden.
+4. [x] The judge sets the overall rating from all open findings, and the reviewer AI is no longer asked for one. Added to the plan.
 
-**Done when:** A mixed PR (one clear bug, one borderline style-adjacent issue, one vague concern) yields: one normal inline thread, one "suggestion"-labeled thread, and one finding present in memory but absent from GitHub.
+**Done when:** On a real PR, a normal finding and a suggestion have the right marks in the summary and inline comments, and a weak finding is only in the folded list. The AI can't be made to give each answer on demand, so a label that doesn't come up is accepted on the automatic tests.
+
+**Verified (2026-12-19):** `uv run pytest` — 494 passed, offline.
+
+**Live checks:**
+
+- [x] **Normal findings and the rating:** test PR #23 at `a3bedff`. Three planted bugs were labelled normal, each with an inline comment on the right line. Overall `request_changes`, from two medium findings. F003 had confidence 0.84 and was still normal, so the critic's answer came first.
+- [x] **A second push:** PR #23 at `924a45a`. All three showed as fixed, with one "✅ Fixed" reply each. The new F004 was normal and low, so overall went to `comment`.
+- [x] **No findings:** PR #22 at `9d184de`, 30 files. Overall `approve`.
+- [ ] **The marks:** ❗ Issue (added after the PR #23 runs), 💡 Suggestion and the folded list of weak findings display properly on GitHub.
 
 ---
 

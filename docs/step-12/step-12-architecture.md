@@ -2,6 +2,8 @@
 
 > **Status (2026-12-18):** built, and run on a real PR (#21), where it confirmed a real bug. It has not yet rejected a finding on a real PR. The example below is made up.
 
+> **Since Step 13** the critic only gives its answers. [The judge](../step-13/step-13-architecture.md) decides how a finding is shown and sets the overall rating. The picture shows the graph before that.
+
 Before Step 12 every new finding went straight to the PR, so a false alarm reached the developer too. Now a second AI agent, the critic, checks each new finding against the code first.
 
 ![Review graph after Step 12, with the inside of run_critic](step-12-architecture.png)
@@ -16,7 +18,7 @@ Now        run_logic_reviewer → dedupe_and_file_new_findings → run_critic �
 ```
 
 - **After** `dedupe_and_file_new_findings`: repeats are already gone, so the critic checks each bug once, and every finding has its official ID.
-- **Before** `post_summary_comment`: nothing is saved or shown until the comment is posted, so the critic can still change a finding.
+- **Before** `post_summary_comment`: nothing is saved or shown until the comment is posted, so a finding can still be changed or dismissed.
 
 The critic never changes the path through the graph, only what is saved and shown.
 
@@ -41,8 +43,8 @@ F003  uncertain   can't tell if the retry runs after a successful send
 The PR comment then shows:
 
 ```text
-F001  Crashes if user is None
-F003  May send twice
+❗ Issue: F001  Crashes if user is None
+💡 Suggestion: F003  May send twice
       ⚠️ Needs verification: can't tell if the retry runs after a successful send
 
 ▶ 1 possible issue was checked and dismissed
@@ -54,20 +56,20 @@ F003  May send twice
 
 | Answer | Meaning | Saved as | On the PR |
 |---|---|---|---|
-| confirmed | The code shows the bug can happen | open | Shown as usual |
-| uncertain | The critic could prove neither | open | Shown with "Needs verification" and the reason, in the comment and the inline thread |
+| confirmed | The code shows the bug can happen | open | Marked ❗ Issue |
+| uncertain | The critic could prove neither | open | Marked 💡 Suggestion with the reason, in the comment and the inline thread. Only in a folded list if the reviewer's confidence is below 0.70 |
 | rejected | The code proves the finding wrong | rejected, with the reason | Only in the folded list, with no inline thread |
 
 The critic may reject a finding only when it can name the code that proves it wrong. When in doubt, the answer is uncertain.
 
-When something was rejected, the overall rating can get milder, never worse. On later pushes, a rejected finding is one line under "Previous findings" (`🚫 … dismissed (critic)`) and is not reported again.
+A rejected finding does not count towards the overall rating. On later pushes, a rejected finding is one line under "Previous findings" (`🚫 … dismissed (critic)`) and is not reported again.
 
 ## Who does what
 
 | Part | File | Job |
 |---|---|---|
-| Node (new) | `graph/nodes.py` · `run_critic_node` | Builds the tools, runs the critic, updates the findings |
-| Critic (new) | `orchestrator/critic.py` | Asks the AI, and applies an answer to a finding |
+| Node (new) | `graph/nodes.py` · `run_critic_node` | Builds the tools, runs the critic, passes its answers to the judge |
+| Critic (new) | `orchestrator/critic.py` | Asks the AI |
 | Instructions (new) | `agents/reviewer_agents/prompts/critic.md` | Tells the AI how to check, and when it may reject |
 | Form (new) | `models/critic_verdict.py` | `finding_id`, `answer`, `reason` |
 | Folded list (new) | `orchestrator/comment.py` · `render_dismissed` | Lists what the critic rejected |
@@ -106,9 +108,9 @@ The critic reads the copy of the repo that `run_logic_reviewer` downloaded, so n
 
 | Failure | Result |
 |---|---|
-| The download fails | The critic is skipped, findings are shown as usual |
+| The download fails | The critic is skipped, and the judge labels the findings by the reviewer's confidence |
 | An AI call fails, or the form is unusable | Same |
-| The critic gives no answer for one finding, or no reason with it | That finding is shown as usual |
+| The critic gives no answer for one finding, or no reason with it | The judge labels that finding by the reviewer's confidence |
 
 The critic can never make a review fail. `run_review` in `orchestrator/main.py` deletes the downloaded folder when the run ends, also after an error.
 

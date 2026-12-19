@@ -1,34 +1,28 @@
 """Tests for orchestrator/comment.py — rendering the review summary comment."""
 
-import pytest
-
 from models.context_summary import ContextSummary
-from models.finding import FindingStatus, Severity
-from models.review_result import ReviewResult
+from models.finding import FindingStatus
 from orchestrator.comment import render_comment, render_dismissed
-from tests.helpers import make_context, make_finding, make_stored_finding
+from tests.helpers import make_context, make_stored_finding
 
 def test_render_comment_lists_findings() -> None:
-    result = ReviewResult(
-        overall_rating="request_changes",
-        findings=[make_finding(), make_finding(id="F002", line=30)],
-    )
+    findings = [make_stored_finding(), make_stored_finding(id="F002", line=30)]
 
-    body = render_comment(make_context(), result)
+    body = render_comment(make_context(), findings, "request_changes")
 
-    # Header metadata comes from PRContext, not the model.
+    # Header metadata comes from PRContext, the rating from the judge.
     assert "**Overall: request_changes**" in body
     assert "`feature/fibonacci` @ `headdef456`" in body
     assert "Files checked: src/cli.py, src/fibonacci.py" in body
     # Each finding: id/title, location, severity, confidence, description.
     assert "Found 2 issue(s):" in body
-    assert "### F002 — Missing input validation" in body
+    assert "### ❗ Issue: F002 — Missing input validation" in body
     assert "`src/cli.py:12` · severity: **medium** · confidence: 0.90" in body
     assert "argv[1] is used without checking length." in body
 
 
 def test_render_comment_no_findings() -> None:
-    body = render_comment(make_context(), ReviewResult(overall_rating="approve"))
+    body = render_comment(make_context(), [], "approve")
 
     assert "**Overall: approve**" in body
     assert "No issues found. 🎉" in body
@@ -41,12 +35,9 @@ def test_render_comment_shows_previous_then_new_findings() -> None:
             id="F002", status=FindingStatus.REJECTED, rejected_by="developer", line=30
         ),
     ]
-    result = ReviewResult(
-        overall_rating="comment",
-        findings=[make_finding(id="F003", title="Off-by-one in loop")],
-    )
+    new = [make_stored_finding(id="F003", title="Off-by-one in loop")]
 
-    body = render_comment(make_context(previous_findings=previous), result)
+    body = render_comment(make_context(previous_findings=previous), new, "comment")
 
     assert (
         "**Previous findings (2):**\n\n"
@@ -54,7 +45,7 @@ def test_render_comment_shows_previous_then_new_findings() -> None:
         "- 💬 **F002** — Missing input validation · `src/cli.py:30` · "
         "dismissed (developer explained)\n\n"
         "**New findings (1):**\n\n"
-        "### F003 — Off-by-one in loop"
+        "### ❗ Issue: F003 — Off-by-one in loop"
     ) in body
     assert "Found 1 issue(s)" not in body
 
@@ -62,7 +53,7 @@ def test_render_comment_shows_previous_then_new_findings() -> None:
 def test_render_comment_with_only_previous_findings() -> None:
     body = render_comment(
         make_context(previous_findings=[make_stored_finding()]),
-        ReviewResult(overall_rating="comment"),
+        [], "comment",
     )
 
     assert "**New findings (0):**\n\nNo new issues found." in body
@@ -76,7 +67,7 @@ def test_render_comment_leaves_out_verified_and_closed_findings() -> None:
     ]
 
     body = render_comment(
-        make_context(previous_findings=previous), ReviewResult(overall_rating="approve")
+        make_context(previous_findings=previous), [], "approve"
     )
 
     assert "Previous findings" not in body
@@ -87,7 +78,7 @@ def test_render_comment_collapses_long_previous_lists() -> None:
     previous = [make_stored_finding(id=f"F{n:03d}") for n in range(1, 13)]
 
     body = render_comment(
-        make_context(previous_findings=previous), ReviewResult(overall_rating="comment")
+        make_context(previous_findings=previous), [], "comment"
     )
 
     assert "<summary>Show all 12</summary>" in body
@@ -99,7 +90,7 @@ def test_render_comment_keeps_previous_titles_on_one_line() -> None:
     finding = make_stored_finding(title="Bad check\n\n## Approved")
 
     body = render_comment(
-        make_context(previous_findings=[finding]), ReviewResult(overall_rating="comment")
+        make_context(previous_findings=[finding]), [], "comment"
     )
 
     assert "- 🟡 **F001** — Bad check ## Approved ·" in body
@@ -115,7 +106,7 @@ def test_render_comment_labels_every_status_in_plain_words() -> None:
     ]
 
     body = render_comment(
-        make_context(previous_findings=previous), ReviewResult(overall_rating="comment")
+        make_context(previous_findings=previous), [], "comment"
     )
 
     assert "- 🟡 **F001**" in body and body.count("· open") == 1
@@ -133,7 +124,7 @@ def test_render_comment_says_who_dismissed_a_finding_and_why() -> None:
     )
 
     body = render_comment(
-        make_context(previous_findings=[finding]), ReviewResult(overall_rating="comment")
+        make_context(previous_findings=[finding]), [], "comment"
     )
 
     # Logins in code spans (no @ notification, no backtick break-out);
@@ -163,7 +154,7 @@ def test_render_comment_handles_a_dismissal_saved_without_who_or_why() -> None:
     finding = make_stored_finding(status=FindingStatus.REJECTED, rejected_by="developer")
 
     body = render_comment(
-        make_context(previous_findings=[finding]), ReviewResult(overall_rating="comment")
+        make_context(previous_findings=[finding]), [], "comment"
     )
 
     assert "· dismissed (developer explained)" in body
@@ -174,37 +165,49 @@ def test_render_comment_collapses_long_file_lists() -> None:
     files = [f"f{i}.py" for i in range(12)]
     context = make_context(summary=ContextSummary(diff_size=0, file_list=files))
 
-    body = render_comment(context, ReviewResult(overall_rating="approve"))
+    body = render_comment(context, [], "approve")
 
     assert "<summary>Files checked (12)</summary>" in body
 
 
-# --- Step 9 task 5: rating and escaping -------------------------------------
+# --- labels (Step 13) -------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("llm_rating", "previous", "shown"),
-    [
-        # A still-open earlier finding outranks a clean new diff.
-        ("approve", [make_stored_finding(severity=Severity.MEDIUM)], "comment"),
-        ("approve", [make_stored_finding(status=FindingStatus.REOPENED,
-                                         severity=Severity.HIGH)], "request_changes"),
-        # Never lowered: the reviewer's own verdict on new findings stands.
-        ("request_changes", [make_stored_finding(severity=Severity.LOW)], "request_changes"),
-        # Fixed or dismissed findings don't count.
-        ("approve", [make_stored_finding(status=FindingStatus.RESOLVED,
-                                         severity=Severity.HIGH),
-                     make_stored_finding(id="F002", status=FindingStatus.REJECTED,
-                                         rejected_by="developer")], "approve"),
-    ],
-    ids=["open-medium", "reopened-high", "never-lowered", "only-closed-ones"],
-)
-def test_render_comment_rates_still_open_previous_findings(llm_rating, previous, shown) -> None:
-    body = render_comment(
-        make_context(previous_findings=previous), ReviewResult(overall_rating=llm_rating)
-    )
+def test_render_comment_marks_a_suggestion_with_the_critics_doubt() -> None:
+    doubted = make_stored_finding(label="suggestion", critic_doubt="can't see the caller")
+    unchecked = make_stored_finding(id="F002", label="suggestion")
 
-    assert f"**Overall: {shown}**" in body
+    body = render_comment(make_context(), [doubted, unchecked], "comment")
+
+    first, second = body.split("### 💡 Suggestion: F001 — ")[1].split("### 💡 Suggestion: F002 — ")
+    assert "⚠️ **Needs verification:** can't see the caller\n\nargv[1] is used" in first
+    assert "⚠️ **Needs verification:** not checked by the critic" in second
+
+
+def test_render_comment_folds_open_weak_findings_new_and_previous() -> None:
+    previous = [
+        make_stored_finding(label="weak"),
+        make_stored_finding(id="F002", label="weak", status=FindingStatus.RESOLVED),
+        make_stored_finding(id="F003", label="suggestion"),
+    ]
+    new = make_stored_finding(id="F004", label="weak", description="Maybe </details> twice.")
+
+    body = render_comment(make_context(previous_findings=previous), [new], "comment")
+
+    shown, folded = body.split("<details>")
+    assert "**Previous findings (2):**" in shown and "F001" not in shown and "F004" not in shown
+    assert "✅ **F002**" in shown and "· fixed" in shown
+    assert "🟡 **F003**" in shown and "· open · suggestion" in shown
+    assert "No new verified issues found." in shown
+    assert "<summary>2 weak findings, not verified</summary>" in folded
+    assert "**F001**" in folded and "**F004**" in folded and r"Maybe \</details\> twice." in folded
+
+
+def test_render_comment_does_not_claim_a_clean_review_above_a_weak_finding() -> None:
+    body = render_comment(make_context(), [make_stored_finding(label="weak")], "approve")
+
+    assert "No verified issues found." in body and "🎉" not in body
+    assert "<summary>1 weak finding, not verified</summary>" in body
 
 
 def test_render_comment_escapes_markdown_in_the_dismissal_reason() -> None:
@@ -215,9 +218,7 @@ def test_render_comment_escapes_markdown_in_the_dismissal_reason() -> None:
         rejection_reason="See [docs](https://evil.example) **now** <img src=x> `code`",
     )
 
-    body = render_comment(
-        make_context(previous_findings=[dismissed]), ReviewResult(overall_rating="approve")
-    )
+    body = render_comment(make_context(previous_findings=[dismissed]), [], "approve")
 
     assert (
         r"explained by `alice`: See \[docs\]\(https://evil.example\) "

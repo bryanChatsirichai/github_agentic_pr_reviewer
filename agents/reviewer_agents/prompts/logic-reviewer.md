@@ -75,11 +75,10 @@ already reported on this PR, one per line as
 ## Output format
 
 Respond with ONLY a JSON object — no prose, no markdown code fences —
-with exactly these top-level fields:
+in exactly this shape:
 
 ```json
 {
-  "overall_rating": "approve",
   "findings": [
     {
       "id": "F001",
@@ -95,10 +94,6 @@ with exactly these top-level fields:
 }
 ```
 
-- `overall_rating`: your verdict for the PR as a whole, one of
-  `"approve"` (nothing blocking), `"comment"` (worth noting, not
-  blocking), or `"request_changes"` (real problems that should be fixed
-  before merge). Judge from the findings, not just their count.
 - `findings`: the array of issues you can point to a file and line for.
 - `id`: sequence findings `"F001"`, `"F002"`, ... in the order you report them.
 - `status`: always `"new"` — the review system owns the finding lifecycle.
@@ -121,4 +116,4 @@ with exactly these top-level fields:
   background before the fix: text past 1,000 characters is cut off, and
   the fix is the part the developer needs most.
 - `confidence`: your certainty the issue is real, `0.0` to `1.0`.
-- No issues found → `"findings": []` and `"overall_rating": "approve"`.
+- No issues found → `"findings": []`.

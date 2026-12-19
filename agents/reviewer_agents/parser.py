@@ -1,12 +1,12 @@
 """Parse reviewer LLM output into a ``ReviewResult``.
 
-The prompt pins a JSON-object contract (``{"overall_rating": ...,
-"findings": [...]}``), but models drift: they wrap output in markdown
-fences, add prose around it, emit schema-invalid fields, or fall back to
-a bare findings array. ``parse_review`` repairs the cosmetic cases,
-validates the rest strictly against the ``Finding`` model, and raises
-``FindingParseError`` for anything it can't fix — the caller
-(``Reviewer.review``) then uses that signal to retry once.
+The prompt pins a JSON-object contract (``{"findings": [...]}``), but models
+drift: they wrap output in markdown fences, add prose around it, emit
+schema-invalid fields, or fall back to a bare findings array.
+``parse_review`` repairs the cosmetic cases, validates the rest strictly
+against the ``Finding`` model, and raises ``FindingParseError`` for anything
+it can't fix — the caller (``Reviewer.review``) then uses that signal to
+retry once.
 """
 
 import json
@@ -14,7 +14,7 @@ import json
 from pydantic import ValidationError
 
 from models.finding import Finding
-from models.review_result import RATINGS, ReviewResult, derived_rating
+from models.review_result import ReviewResult
 
 __all__ = ["FindingParseError", "parse_complete_review", "parse_review"]
 
@@ -30,9 +30,8 @@ def parse_review(raw: str | list) -> ReviewResult:
     fences around the JSON, prose before/after the payload, and LangChain
     returning ``AIMessage.content`` as a list of content blocks (Gemini
     does this intermittently) instead of a string. A bare findings array
-    is accepted as a degraded reply — the rating is then derived from the
-    finding severities (see ``models.review_result.derived_rating``). Anything
-    else raises ``FindingParseError`` with the reason.
+    is accepted as a degraded reply. Anything else raises
+    ``FindingParseError`` with the reason.
     """
     reply = _strip_code_fences(_content_to_text(raw)).strip()
     text = _extract_json_payload(reply)
@@ -45,24 +44,15 @@ def parse_review(raw: str | list) -> ReviewResult:
         # Prose mentioning code such as `items[]` must not pass as a clean review.
         if not data and text != reply:
             raise FindingParseError("empty array inside other text is not a review")
-        # Bare array: old contract without the overall rating.
-        return ReviewResult(overall_rating=derived_rating(_validate(data)), findings=_validate(data))
+        return ReviewResult(findings=_validate(data))
     if not isinstance(data, dict):
         raise FindingParseError(
-            f"expected a JSON object with overall_rating and findings, got {type(data).__name__}"
+            f"expected a JSON object with findings, got {type(data).__name__}"
         )
 
-    rating = data.get("overall_rating")
-    if rating is not None and rating not in RATINGS:
-        raise FindingParseError(
-            f"overall_rating must be one of {RATINGS}, got {rating!r}"
-        )
     if "findings" not in data:
         raise FindingParseError("missing required key: findings")
-    findings = _validate(data["findings"])
-    if rating is None:
-        rating = derived_rating(findings)
-    return ReviewResult(overall_rating=rating, findings=findings)
+    return ReviewResult(findings=_validate(data["findings"]))
 
 
 def parse_complete_review(raw: str | list) -> ReviewResult | None:

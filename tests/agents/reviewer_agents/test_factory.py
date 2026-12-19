@@ -85,7 +85,7 @@ def test_logic_reviewer_prompt_pins_json_contract(monkeypatch) -> None:
     prompt = build_reviewer("logic-reviewer").system_prompt
 
     assert "ONLY a JSON object" in prompt
-    for field in ("overall_rating", "id", "status", "severity", "file", "line",
+    for field in ("findings", "id", "status", "severity", "file", "line",
                   "title", "description", "confidence"):
         assert field in prompt
 
@@ -250,11 +250,11 @@ def test_logic_reviewer_prompt_forbids_re_reporting(monkeypatch) -> None:
 
 
 def test_review_sends_system_prompt_then_context() -> None:
-    reviewer = make_reviewer(ReviewResult(overall_rating="approve"))
+    reviewer = make_reviewer(ReviewResult(findings=[]))
 
     result = reviewer.review(make_context())
 
-    assert result.overall_rating == "approve"
+    assert result.findings == []
     assert reviewer.llm.schemas == [ReviewResult]
     [messages] = reviewer.llm.calls
     assert [m.type for m in messages] == ["system", "human"]
@@ -262,7 +262,7 @@ def test_review_sends_system_prompt_then_context() -> None:
 
 
 def test_review_returns_structured_output_as_is() -> None:
-    expected = ReviewResult(overall_rating="comment", findings=[make_finding()])
+    expected = ReviewResult(findings=[make_finding()])
     reviewer = make_reviewer(expected)
 
     assert reviewer.review(make_context()) is expected
@@ -271,9 +271,9 @@ def test_review_returns_structured_output_as_is() -> None:
 
 def test_review_falls_back_to_text_repair() -> None:
     # e.g. the model answered in text instead of the forced tool call.
-    reviewer = make_reviewer('```json\n{"overall_rating": "approve", "findings": []}\n```')
+    reviewer = make_reviewer('```json\n{"findings": []}\n```')
 
-    assert reviewer.review(make_context()).overall_rating == "approve"
+    assert reviewer.review(make_context()).findings == []
     assert len(reviewer.llm.calls) == 1
 
 
@@ -290,7 +290,7 @@ def test_review_retries_once_with_parse_error() -> None:
 
 def test_review_retry_prefers_structured_parsing_error() -> None:
     reviewer = make_reviewer(
-        "", ReviewResult(overall_rating="approve"),
+        "", ReviewResult(findings=[]),
         parsing_error=ValueError("findings.0.confidence: less than or equal to 1"),
     )
 
@@ -331,7 +331,7 @@ def test_build_reviewer_binds_the_tools(monkeypatch) -> None:
 
 
 def test_review_uses_a_complete_reply_without_a_structured_call() -> None:
-    expected = ReviewResult(overall_rating="comment", findings=[make_finding()])
+    expected = ReviewResult(findings=[make_finding()])
     reviewer = make_reviewer_with_tools(
         [lookup_request("get_user("), AIMessage(expected.model_dump_json())]
     )
@@ -341,7 +341,7 @@ def test_review_uses_a_complete_reply_without_a_structured_call() -> None:
 
 
 def test_review_asks_for_the_structured_answer_after_a_prose_reply() -> None:
-    expected = ReviewResult(overall_rating="comment", findings=[make_finding()])
+    expected = ReviewResult(findings=[make_finding()])
     reviewer = make_reviewer_with_tools(
         [lookup_request("get_user("), AIMessage("I checked `items[]`, get_user may crash.")],
         expected,
@@ -361,7 +361,7 @@ def test_review_asks_for_the_structured_answer_after_a_prose_reply() -> None:
     ],
 )
 def test_review_falls_back_to_the_diff_when_a_lookup_call_fails(caplog, error) -> None:
-    expected = ReviewResult(overall_rating="approve")
+    expected = ReviewResult(findings=[])
     reviewer = make_reviewer_with_tools([lookup_request("a"), error], expected)
 
     assert reviewer.review(make_context()) is expected
@@ -371,7 +371,7 @@ def test_review_falls_back_to_the_diff_when_a_lookup_call_fails(caplog, error) -
 
 
 def test_review_falls_back_to_the_diff_when_the_structured_call_fails() -> None:
-    expected = ReviewResult(overall_rating="approve")
+    expected = ReviewResult(findings=[])
     reviewer = make_reviewer_with_tools(
         [lookup_request("a"), AIMessage("done")], ModelRateLimitError("too long"), expected
     )
@@ -381,7 +381,7 @@ def test_review_falls_back_to_the_diff_when_the_structured_call_fails() -> None:
 
 
 def test_review_falls_back_to_the_diff_when_the_answer_stays_unusable() -> None:
-    expected = ReviewResult(overall_rating="approve")
+    expected = ReviewResult(findings=[])
     reviewer = make_reviewer_with_tools(
         [lookup_request("a"), AIMessage("done")], "garbage", "still garbage", expected
     )

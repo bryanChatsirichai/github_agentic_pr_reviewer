@@ -8,7 +8,7 @@ whether their explanation holds up.
 ## What you are given
 
 - The finding: its ID, status, file, line, severity, title, and
-  description.
+  description, and the critic's doubt if a second check could not prove it.
 - The current code around the finding, with line numbers.
 - One or more developer replies that mention the finding, each with its
   author.

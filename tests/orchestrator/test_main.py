@@ -69,7 +69,7 @@ def stub_review(monkeypatch):
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=[make_finding()])
+            review=lambda ctx: ReviewResult(findings=[make_finding()])
         ),
     )
     monkeypatch.setattr(
@@ -118,7 +118,7 @@ def test_main_files_new_findings_into_the_posted_state(monkeypatch, stub_review)
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
+            review=lambda ctx: ReviewResult(findings=[new_issue])
         ),
     )
     fetched = []
@@ -138,7 +138,7 @@ def test_main_files_new_findings_into_the_posted_state(monkeypatch, stub_review)
     assert new.snippet == "\n".join(["line"] * 7)
     assert fetched == [("src/cli.py", "headdef456")]
     # The visible comment uses the stored ID, not the LLM's F001.
-    assert "### F002 — Off-by-one in loop" in stub_review["body"]
+    assert "### ❗ Issue: F002 — Off-by-one in loop" in stub_review["body"]
 
 
 def test_main_shows_the_stored_line_when_it_was_coerced(monkeypatch, stub_review) -> None:
@@ -146,9 +146,7 @@ def test_main_shows_the_stored_line_when_it_was_coerced(monkeypatch, stub_review
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(
-                overall_rating="comment", findings=[make_finding(line=0)]
-            )
+            review=lambda ctx: ReviewResult(findings=[make_finding(line=0)])
         ),
     )
 
@@ -169,7 +167,7 @@ def test_main_does_not_refile_a_known_issue(monkeypatch, stub_review) -> None:
     state = parse_state_block(stub_review["body"])
     assert [f.id for f in state.findings] == ["F001"]
     assert state.next_id == 2  # no ID used up by the duplicate
-    assert "### F002" not in stub_review["body"]
+    assert "F002 —" not in stub_review["body"]
     # Still visible as a previous finding — never "No issues found".
     assert "- 🟡 **F001** — Missing input validation · `src/cli.py:12` · open" in stub_review["body"]
     assert "No new issues found." in stub_review["body"]
@@ -235,7 +233,7 @@ def test_main_resolves_findings_in_deleted_files(monkeypatch, stub_review) -> No
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
             review=lambda ctx: seen.update(previous=ctx.previous_findings)
-            or ReviewResult(overall_rating="approve", findings=[])
+            or ReviewResult(findings=[])
         ),
     )
 
@@ -418,7 +416,7 @@ def test_main_gives_the_reviewer_tools_for_the_head_commit(
 
     def build(name, tools):
         seen["tools"] = [t.name for t in tools]
-        return SimpleNamespace(review=lambda ctx: ReviewResult(overall_rating="approve"))
+        return SimpleNamespace(review=lambda ctx: ReviewResult(findings=[]))
 
     monkeypatch.setattr(nodes_module, "download_reviewed_repo", download)
     monkeypatch.setattr(nodes_module, "build_reviewer", build)
@@ -443,8 +441,8 @@ def test_main_logs_when_each_node_starts_and_finishes(stub_review, caplog) -> No
         "[node-2] build_pr_context: start",
         "[node-2] build_pr_context: done",
     ]
-    assert len(lines) == 20
-    assert lines[-1] == "[node-10] sync_inline_threads: done"
+    assert len(lines) == 22
+    assert lines[-1] == "[node-11] sync_inline_threads: done"
 
 
 def stub_totals(monkeypatch, agents, iterations=0, **answers) -> None:
@@ -555,7 +553,7 @@ def test_main_shows_previous_findings_to_the_reviewer(monkeypatch, stub_review) 
 
     def review(ctx):
         seen["previous"] = ctx.previous_findings
-        return ReviewResult(overall_rating="approve")
+        return ReviewResult(findings=[])
 
     monkeypatch.setattr(
         nodes_module, "build_reviewer", lambda name, tools: SimpleNamespace(review=review)
@@ -575,7 +573,7 @@ def test_main_fetches_each_file_with_findings_once(monkeypatch, stub_review) -> 
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=findings)
+            review=lambda ctx: ReviewResult(findings=findings)
         ),
     )
     fetched = []
@@ -601,7 +599,7 @@ def test_main_does_not_list_a_new_finding_as_previous(monkeypatch, stub_review) 
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
+            review=lambda ctx: ReviewResult(findings=[new_issue])
         ),
     )
 
@@ -610,7 +608,7 @@ def test_main_does_not_list_a_new_finding_as_previous(monkeypatch, stub_review) 
     body = stub_review["body"]
     assert "**Previous findings (1):**" in body
     assert "**F002**" not in body
-    assert "### F002 — Off-by-one in loop" in body
+    assert "### ❗ Issue: F002 — Off-by-one in loop" in body
 
 
 def test_main_fetches_a_head_file_once_for_recheck_and_filing(monkeypatch, stub_review) -> None:
@@ -626,7 +624,7 @@ def test_main_fetches_a_head_file_once_for_recheck_and_filing(monkeypatch, stub_
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="comment", findings=[new_issue])
+            review=lambda ctx: ReviewResult(findings=[new_issue])
         ),
     )
     fetched = []
@@ -801,7 +799,7 @@ def test_main_resolves_the_thread_of_a_fixed_finding(monkeypatch, stub_review) -
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
+            review=lambda ctx: ReviewResult(findings=[])
         ),
     )
 
@@ -839,7 +837,7 @@ def test_main_dismisses_a_finding_explained_in_its_thread(monkeypatch, stub_revi
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
+            review=lambda ctx: ReviewResult(findings=[])
         ),
     )
 
@@ -915,7 +913,7 @@ def test_main_keeps_the_reply_when_the_token_cannot_resolve(monkeypatch, stub_re
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating="approve", findings=[])
+            review=lambda ctx: ReviewResult(findings=[])
         ),
     )
 
@@ -933,7 +931,7 @@ def test_main_keeps_the_reply_when_the_token_cannot_resolve(monkeypatch, stub_re
 # --- the critic ------------------------------------------------------------
 
 
-def stub_critic(monkeypatch, findings, answers, *, rating="comment", downloaded=True) -> list:
+def stub_critic(monkeypatch, findings, answers, *, downloaded=True) -> list:
     """Let the reviewer report ``findings`` and the critic give ``answers`` by
     finding ID. Returns the IDs of each critic call."""
     asked = []
@@ -951,7 +949,7 @@ def stub_critic(monkeypatch, findings, answers, *, rating="comment", downloaded=
         nodes_module,
         "build_reviewer",
         lambda name, tools: SimpleNamespace(
-            review=lambda ctx: ReviewResult(overall_rating=rating, findings=findings)
+            review=lambda ctx: ReviewResult(findings=findings)
         ),
     )
     return asked
@@ -979,10 +977,12 @@ def test_main_applies_the_critics_answers(monkeypatch, stub_review, caplog) -> N
 
     assert asked == [["F001", "F002", "F003"]]
     assert "[status] F002 open → rejected (critic)" in caplog.text
+    assert "[judge] F003 → suggestion (critic: uncertain, confidence: 0.90)" in caplog.text
+    assert "[judge] overall: request_changes — open: F001 normal medium, F003" in caplog.text
     shown, folded = visible(stub_review).split("<details>")
-    assert "### F001" in shown and "### F003" in shown and "F002" not in shown
+    assert "### ❗ Issue: F001" in shown and "F002" not in shown
     assert shown.count("Needs verification") == 1
-    assert "⚠️ **Needs verification:** why F003" in shown.split("### F003")[1]
+    assert "⚠️ **Needs verification:** why F003" in shown.split("### 💡 Suggestion: F003")[1]
     assert "**F002**" in folded and "why F002" in folded
     saved = parse_state_block(stub_review["body"]).findings
     assert [(f.status, f.rejected_by) for f in saved] == [
@@ -993,7 +993,9 @@ def test_main_applies_the_critics_answers(monkeypatch, stub_review, caplog) -> N
     [(_, post_args, _)] = stub_review["thread_calls"]
     threads = post_args[-1]
     assert [t["line"] for t in threads] == [2, 16]
-    assert "Needs verification" in threads[1]["body"]
+    assert "💡 Suggestion: F003" in threads[1]["body"]
+    assert "⚠️ **Needs verification:** why F003" in threads[1]["body"]
+    assert [f.label for f in saved] == ["normal", "normal", "suggestion"]
 
 
 @pytest.mark.parametrize("post_fails, exit_code", [(False, 0), (True, 1)])
@@ -1029,7 +1031,7 @@ def test_main_downloads_once_for_both_agents_and_deletes_it_at_the_end(
 
 def test_main_approves_when_the_critic_rejected_everything(monkeypatch, stub_review) -> None:
     finding = make_finding(severity=Severity.HIGH)
-    stub_critic(monkeypatch, [finding], {"F001": "rejected"}, rating="request_changes")
+    stub_critic(monkeypatch, [finding], {"F001": "rejected"})
 
     assert main(["--pr", "42", "--event", "opened"]) == 0
 
@@ -1038,16 +1040,33 @@ def test_main_approves_when_the_critic_rejected_everything(monkeypatch, stub_rev
     assert "1 possible issue was checked and dismissed" in visible(stub_review)
 
 
-def test_main_is_never_rated_worse_because_of_a_rejection(monkeypatch, stub_review) -> None:
-    findings = [
-        make_finding(title="Crashes if user is None", line=2, severity=Severity.HIGH),
-        make_finding(title="Divides by zero", line=9),
+def test_main_keeps_labels_and_rates_earlier_findings_on_the_next_push(
+    monkeypatch, stub_review
+) -> None:
+    files = [{"filename": "src/cli.py", "sha": "blob111", "patch": "@@ -0,0 +1,20 @@"}]
+    # Confidence alone would make both normal: their saved label must win.
+    earlier = [
+        make_stored_finding(label="suggestion", severity=Severity.HIGH, confidence=0.99),
+        make_stored_finding(id="F002", label="weak", severity=Severity.HIGH, confidence=0.99),
     ]
-    stub_critic(monkeypatch, findings, {"F002": "rejected"}, rating="comment")
+    state = make_review_state(reviewed_sha="oldsha0001", next_id=3, findings=earlier)
+    monkeypatch.setattr(nodes_module, "load_memory", lambda pr: state)
+    monkeypatch.setattr(
+        nodes_module, "build_context", lambda pr, state: make_context(changed_files=files)
+    )
+    asked = stub_critic(monkeypatch, [], {})
 
-    assert main(["--pr", "42", "--event", "opened"]) == 0
+    assert main(["--pr", "42", "--event", "synchronize"]) == 0
 
-    assert "**Overall: comment**" in visible(stub_review)
+    assert asked == []
+    shown, folded = visible(stub_review).split("<details>")
+    assert "**Overall: comment**" in shown
+    assert "open · suggestion" in shown and "F002" not in shown
+    assert "**F002**" in folded
+    saved = parse_state_block(stub_review["body"]).findings
+    assert [f.label for f in saved] == ["suggestion", "weak"]
+    [(_, post_args, _)] = stub_review["thread_calls"]
+    assert ["F001" in t["body"] for t in post_args[-1]] == [True]  # none for the weak one
 
 
 def test_main_does_not_report_a_rejected_finding_again(monkeypatch, stub_review) -> None:
@@ -1078,5 +1097,5 @@ def test_main_shows_findings_as_usual_without_the_critics_answer(
     assert main(["--pr", "42", "--event", "opened"]) == 0
 
     assert asked == calls
-    assert "### F001 — Missing input validation" in visible(stub_review)
+    assert "### ❗ Issue: F001 — Missing input validation" in visible(stub_review)
     assert parse_state_block(stub_review["body"]).findings[0].status is FindingStatus.OPEN
