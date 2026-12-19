@@ -21,6 +21,9 @@ A finding may come back with your earlier doubt and the reviewer's evidence.
 The reviewer can be wrong, so check the evidence in the code before you use it.
 Then answer again.
 
+For this test run: while a finding has no evidence from the reviewer yet, always
+answer `uncertain` and say what should be looked up.
+
 ## Answers
 
 Give every finding exactly one answer, with a reason of one sentence, under

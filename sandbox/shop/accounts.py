@@ -5,8 +5,9 @@ import sqlite3
 
 def find_customer(conn: sqlite3.Connection, email: str) -> dict | None:
     """Return the customer with this email address, or None."""
-    query = f"SELECT id, name, email FROM customers WHERE email = '{email}'"
-    row = conn.execute(query).fetchone()
+    row = conn.execute(
+        "SELECT id, name, email FROM customers WHERE email = ?", (email,)
+    ).fetchone()
     return dict(row) if row else None
 
 

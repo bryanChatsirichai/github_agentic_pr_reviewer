@@ -3,3 +3,6 @@
 reply_timeout_seconds = 5
 accepts_before_reply = true
 deduplicate = false
+
+[refund]
+checks_earlier_refunds = false
