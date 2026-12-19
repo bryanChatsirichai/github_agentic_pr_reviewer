@@ -606,8 +606,8 @@ tests/orchestrator/test_critic.py
 
 **Live checks:**
 
-- [ ] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
-- [ ] A second push to that PR does not report it again.
+- [x] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
+- [x] A second push to that PR does not report it again.
 - [x] **A real bug is still reported:** PR #21 at `08829cc` (2026-12-18). F001: the tests imported a function the PR had removed. The critic confirmed it after its own lookups, naming the import. Fixed in `ab80c3a`.
 - [x] **Numbers of that run** (16 files, `gpt-6-luna`, 62 s): reviewer 5 LLM calls, 4 rounds, 26 lookups, 171,710 input tokens; critic 4 LLM calls, 2 rounds, 7 lookups, 60,278 input tokens, 8 s. Answers: 1 confirmed.
 
