@@ -526,7 +526,7 @@ def test_main_summary_says_why_the_critic_was_skipped(
     stub_totals(monkeypatch, {})
     stub_critic(monkeypatch, findings, {}, downloaded=False)
     main(["--pr", "42", "--event", "opened"])
-    assert summary_lines(caplog) == [f"critic: skipped, {reason}"]
+    assert summary_lines(caplog) == [f"critic iterations: 0 of 2, skipped, {reason}"]
 
 
 def test_main_logs_no_done_line_for_the_node_that_failed(

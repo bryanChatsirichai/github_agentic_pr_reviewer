@@ -132,7 +132,9 @@ def _log_summary(result: ReviewResult | None) -> None:
     elif result is not None:
         # The critic runs whenever there are findings and code to check them against.
         reason = "no downloaded code to check against" if result.findings else "no new findings"
-        flow.info("[summary] critic: skipped, %s", reason)
+        flow.info(
+            "[summary] critic iterations: 0 of %d, skipped, %s", MAX_REVIEW_ITERATIONS, reason
+        )
 
 
 def _count(number: int, noun: str) -> str:

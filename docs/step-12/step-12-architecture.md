@@ -146,7 +146,7 @@ The end of the log shows what each agent used and what the critic answered:
 ```
 
 - An **LLM call** is one message sent to the AI. A **lookup** is one use of a tool. A **lookup round** is one AI reply that asks for lookups, possibly several at once.
-- An **iteration** is one run of the critic. Its line shows how many it made, the limit, and why it stopped there. The reviewer's answers in the loop get their own `doubt answerer` line. A skipped critic shows `[summary] critic: skipped, no new findings`.
+- An **iteration** is one run of the critic. Its line shows how many it made, the limit, and why it stopped there. The reviewer's answers in the loop get their own `doubt answerer` line. A skipped critic shows `[summary] critic iterations: 0 of 2, skipped, no new findings`.
 - The re-check and explanation agents get their own line when they run.
 
 Each run of the critic and of the doubt answerer has the same limits as the reviewer, counted separately: 20 rounds, 100 lookups and 60 minutes.
