@@ -40,7 +40,7 @@ General rules:
 - [x] Step 9b — Inline review threads
 - [x] Step 10 — LangGraph graph skeleton
 - [x] Step 11 — Tools layer
-- [x] Step 12 — Critic (verification loop)
+- [ ] Step 12 — Critic (verification loop)
 - [ ] Step 13 — Judge + confidence policy
 - [ ] Step 14 — Specialized reviewers
 
@@ -598,16 +598,16 @@ tests/orchestrator/test_critic.py
 
 **Tasks:**
 1. [x] Critic node: for each finding, decide `confirmed | uncertain | rejected` + reason, using tools.
-2. [x] Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times. Decide after about 10 real reviews with findings, from how many were uncertain. The reviewer's second answer must update the filed finding, and its node must not download the repo again.
-3. [x] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge` (`post_summary_comment` until Step 13). Until then, uncertain findings are posted with "Needs verification".
+2. [ ] Bounded loop (design section 11.5): `MAX_REVIEW_ITERATIONS = 3` — uncertain findings go back to the reviewer with the critic's doubt, at most N times. Decide after about 10 real reviews with findings, from how many were uncertain. The reviewer's second answer must update the filed finding, and its node must not download the repo again.
+3. [ ] Graph edge for the loop: after the critic, route `has_uncertain and iterations_left → review` else `→ judge` (`post_summary_comment` until Step 13). Until then, uncertain findings are posted with "Needs verification".
 4. [x] Rejected findings are kept in memory with status `rejected` (audit trail, design section 6.3), and listed only in a folded part of the comment (decided 2026-12-18, so readers can notice a wrong rejection).
 
 **Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) is listed only in the folded part of the comment, with the evidence, and stored as `rejected`.
 
 **Live checks:**
 
-- [x] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
-- [x] A second push to that PR does not report it again.
+- [ ] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
+- [ ] A second push to that PR does not report it again.
 - [x] **A real bug is still reported:** PR #21 at `08829cc` (2026-12-18). F001: the tests imported a function the PR had removed. The critic confirmed it after its own lookups, naming the import. Fixed in `ab80c3a`.
 - [x] **Numbers of that run** (16 files, `gpt-6-luna`, 62 s): reviewer 5 LLM calls, 4 rounds, 26 lookups, 171,710 input tokens; critic 4 LLM calls, 2 rounds, 7 lookups, 60,278 input tokens, 8 s. Answers: 1 confirmed.
 
