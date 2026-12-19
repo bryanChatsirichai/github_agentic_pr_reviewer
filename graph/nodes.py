@@ -27,7 +27,7 @@ from models.review_state import ReviewState
 from models.stored_finding import StoredFinding
 from orchestrator.comment import render_comment
 from orchestrator.context_builder import build_context
-from orchestrator.critic import build_critic
+from orchestrator.critic import build_critic, build_doubt_answerer
 from orchestrator.explanations import (
     EXPLAINABLE_STATUSES,
     apply_explanations,
@@ -260,7 +260,11 @@ def dedupe_and_file_new_findings_node(graph_state: ReviewGraphState) -> dict:
 
 def run_critic_node(graph_state: ReviewGraphState) -> dict:
     """Ask the critic whether the new findings are real. It only answers;
-    ``judge_findings`` decides what that means for each finding."""
+    ``judge_findings`` decides what that means for each finding.
+
+    When it runs again, it checks only the findings the reviewer has brought
+    evidence for; the other answers stand.
+    """
     pr_context, new_findings = graph_state.pr_context, graph_state.review_result.findings
     if not new_findings:
         flow.info("[agent] critic not called — no new finding")
@@ -269,15 +273,37 @@ def run_critic_node(graph_state: ReviewGraphState) -> dict:
         flow.warning("[critic] not called — no downloaded code to check against")
         return {}
 
+    evidence = graph_state.critic_evidence
+    asked = [f for f in new_findings if f.id in evidence] if evidence else new_findings
+    doubts = {i: graph_state.critic_answers[i].reason for i in evidence}
     critic = build_critic(build_repo_tools(graph_state.repo_folder, pr_context.head_sha))
-    flow.info("[agent] calling critic for %d finding(s)", len(new_findings))
-    verdicts = critic.check(pr_context, new_findings)
-    for finding in new_findings:
+    flow.info("[agent] calling critic for %d finding(s)", len(asked))
+    verdicts = critic.check(pr_context, asked, doubts, evidence)
+    for finding in asked:
         if verdict := verdicts.get(finding.id):
             flow.info("[critic] %s %s — %s", finding.id, verdict.answer, verdict.reason)
         else:
             flow.info("[critic] %s no answer", finding.id)
-    return {"critic_answers": verdicts}
+    return {
+        "critic_answers": graph_state.critic_answers | verdicts,
+        "critic_runs": graph_state.critic_runs + 1,
+    }
+
+
+def answer_critic_doubts_node(graph_state: ReviewGraphState) -> dict:
+    """Let the reviewer look up what the critic was uncertain about. What it
+    finds goes back to the critic; if it finds nothing, the critic's answers stand."""
+    pr_context = graph_state.pr_context
+    doubts = {i: v.reason for i, v in graph_state.critic_answers.items() if v.answer == "uncertain"}
+    findings = [f for f in graph_state.review_result.findings if f.id in doubts]
+    flow.info(
+        "[agent] calling doubt answerer for %d finding(s): %s", len(findings), ", ".join(doubts)
+    )
+    answerer = build_doubt_answerer(build_repo_tools(graph_state.repo_folder, pr_context.head_sha))
+    evidence = answerer.answer(pr_context, findings, doubts)
+    for finding in findings:
+        flow.info("[doubt] %s %s", finding.id, evidence.get(finding.id, "nothing found"))
+    return {"critic_evidence": evidence}
 
 
 def judge_findings_node(graph_state: ReviewGraphState) -> dict:

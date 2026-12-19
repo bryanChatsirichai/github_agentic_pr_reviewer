@@ -1,8 +1,8 @@
 """One review run as a LangGraph graph: one node per stage, in a fixed order.
 
-This module wires the graph (nodes, edges, the noop branch). The data passed
-between nodes is ``ReviewGraphState`` in ``graph/graph_state.py``; the nodes
-are in ``graph/nodes.py``, in run order.
+This module wires the graph (nodes, edges, the noop branch, the critic's loop).
+The data passed between nodes is ``ReviewGraphState`` in
+``graph/graph_state.py``; the nodes are in ``graph/nodes.py``, in run order.
 
 Each node reads the whole ``ReviewGraphState`` and returns only the fields it
 changed; LangGraph merges them in (replace, not append) and passes the result
@@ -19,6 +19,7 @@ check_developer_explanations  ``[explain]`` ``[status]``
 run_logic_reviewer            ``[download]`` ``[tool]`` ``[review]``
 dedupe_and_file_new_findings  ``[dedupe]`` ``[file]``
 run_critic                    ``[tool]`` ``[critic]``
+answer_critic_doubts          ``[tool]`` ``[doubt]``
 judge_findings                ``[judge]`` ``[status]``
 post_summary_comment          ``[post]`` ``[exit]``
 sync_inline_threads           ``[threads]``
@@ -50,8 +51,11 @@ A reply alone does not start a run, so it is read on the next run with
 new code.
 
 When the reviewer found something new, the critic checks those findings
-before they are posted: one run for all of them. The judge (plain code) then
-labels them, and sets the PR's overall rating from all open findings.
+before they are posted: one run for all of them. Findings it is uncertain
+about go back to the reviewer, which looks up the critic's doubt, and then to
+the critic again, until it has run ``MAX_REVIEW_ITERATIONS`` times. The judge
+(plain code) then labels the findings, and sets the PR's overall rating from
+all open ones.
 
 Neither the re-check agent nor the explanation judge runs alone: whenever
 there is new code, the reviewer looks at it for new issues, since a fix can
@@ -71,6 +75,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from graph.graph_state import ReviewGraphState
 from graph.nodes import (
+    answer_critic_doubts_node,
     build_pr_context_node,
     check_developer_explanations_node,
     dedupe_and_file_new_findings_node,
@@ -86,6 +91,11 @@ from graph.nodes import (
 
 flow = logging.getLogger("pr-reviewer.flow")
 
+#: How often the critic may run in one review. 1 turns the loop off: findings
+#: it is uncertain about then go straight to the judge. Every extra run costs a
+#: reviewer and a critic conversation, but only when a finding is uncertain.
+MAX_REVIEW_ITERATIONS = 2
+
 #: In run order: the position is the number in the node's ``[node-x]`` log lines.
 NODES: list[tuple[str, Callable[[ReviewGraphState], dict]]] = [
     ("load_review_state", load_review_state_node),
@@ -96,6 +106,7 @@ NODES: list[tuple[str, Callable[[ReviewGraphState], dict]]] = [
     ("run_logic_reviewer", run_logic_reviewer_node),
     ("dedupe_and_file_new_findings", dedupe_and_file_new_findings_node),
     ("run_critic", run_critic_node),
+    ("answer_critic_doubts", answer_critic_doubts_node),
     ("judge_findings", judge_findings_node),
     ("post_summary_comment", post_summary_comment_node),
     ("sync_inline_threads", sync_inline_threads_node),
@@ -103,7 +114,8 @@ NODES: list[tuple[str, Callable[[ReviewGraphState], dict]]] = [
 
 
 def build_review_graph() -> CompiledStateGraph:
-    """Wire the nodes in run order; the only branch ends a noop run early."""
+    """Wire the nodes in run order, with two exceptions: a noop run ends early,
+    and the critic's doubts loop through the reviewer."""
     builder = StateGraph(ReviewGraphState)
     for number, (name, node) in enumerate(NODES, start=1):
         builder.add_node(name, _with_start_and_done_logs(number, name, node))
@@ -118,7 +130,12 @@ def build_review_graph() -> CompiledStateGraph:
     builder.add_edge("check_developer_explanations", "run_logic_reviewer")
     builder.add_edge("run_logic_reviewer", "dedupe_and_file_new_findings")
     builder.add_edge("dedupe_and_file_new_findings", "run_critic")
-    builder.add_edge("run_critic", "judge_findings")
+    builder.add_conditional_edges(
+        "run_critic", route_after_critic, ["answer_critic_doubts", "judge_findings"]
+    )
+    builder.add_conditional_edges(
+        "answer_critic_doubts", route_after_doubts, ["run_critic", "judge_findings"]
+    )
     builder.add_edge("judge_findings", "post_summary_comment")
     builder.add_edge("post_summary_comment", "sync_inline_threads")
     builder.add_edge("sync_inline_threads", END)
@@ -143,3 +160,15 @@ def _with_start_and_done_logs(
 def route_after_pr_context(graph_state: ReviewGraphState) -> str:
     """End the run when there is nothing new to review."""
     return END if graph_state.pr_context.diff_mode == "noop" else "read_review_threads"
+
+
+def route_after_critic(graph_state: ReviewGraphState) -> str:
+    """Send uncertain findings back to the reviewer while runs are left."""
+    uncertain = any(v.answer == "uncertain" for v in graph_state.critic_answers.values())
+    runs_left = graph_state.critic_runs < MAX_REVIEW_ITERATIONS
+    return "answer_critic_doubts" if uncertain and runs_left else "judge_findings"
+
+
+def route_after_doubts(graph_state: ReviewGraphState) -> str:
+    """Ask the critic again only when the reviewer found something new."""
+    return "run_critic" if graph_state.critic_evidence else "judge_findings"
