@@ -29,17 +29,28 @@ class NodeNote:
     """What the picture says about one node."""
 
     does: str
-    #: The AI agent it may call, and when. Empty for plain code.
+    #: The AI agent it may call, and when: "only if …" or always. Empty for plain code.
     agent: str = ""
     when: str = ""
     #: What it does with the downloaded repo under review.
     repo: str = ""
+    #: What happens when it has nothing to do, or can't. Left empty for an agent
+    #: called "only if …": the graph's edges then tell.
+    otherwise: str = ""
 
 
 NODE_NOTES: dict[str, NodeNote] = {
-    "load_review_state": NodeNote("read the bot's earlier findings"),
-    "build_pr_context": NodeNote("get the PR and its diff"),
-    "read_review_threads": NodeNote("read the inline comment threads"),
+    "load_review_state": NodeNote(
+        "read the bot's earlier findings", otherwise="first review: there are none"
+    ),
+    "build_pr_context": NodeNote(
+        "get the PR and its diff",
+        otherwise="nothing new: the run ends here and nothing is posted",
+    ),
+    "read_review_threads": NodeNote(
+        "read the inline comment threads",
+        otherwise="can't be read: sync_inline_threads does nothing",
+    ),
     "recheck_previous_findings": NodeNote(
         "are earlier findings fixed?", "Re-check agent", "only if an earlier finding's file changed"
     ),
@@ -53,12 +64,15 @@ NODE_NOTES: dict[str, NodeNote] = {
         "Logic reviewer",
         "every review with new code",
         "DOWNLOAD the PR's head commit (git fetch), then look up code in it",
+        "download fails: reviews from the diff alone",
     ),
-    "dedupe_and_file_new_findings": NodeNote("drop repeats, give IDs"),
+    "dedupe_and_file_new_findings": NodeNote(
+        "drop repeats, give IDs", otherwise="no findings: nothing to do"
+    ),
     "run_critic": NodeNote(
         "are the new findings real?",
         "Critic",
-        "only if there are new findings",
+        "only if there are new findings and the download worked",
         "look up code in the download",
     ),
     "answer_critic_doubts": NodeNote(
@@ -67,9 +81,17 @@ NODE_NOTES: dict[str, NodeNote] = {
         "only if the critic is uncertain and tries are left",
         "look up code in the download",
     ),
-    "judge_findings": NodeNote("label findings, set the overall rating (fixed rules)"),
-    "post_summary_comment": NodeNote("post the review and save the findings"),
-    "sync_inline_threads": NodeNote("update the inline comments"),
+    "judge_findings": NodeNote(
+        "label findings, set the overall rating (fixed rules)",
+        otherwise="no new findings: still rates the earlier open ones",
+    ),
+    "post_summary_comment": NodeNote(
+        "post the review and save the findings",
+        otherwise="no new findings: still posts",
+    ),
+    "sync_inline_threads": NodeNote(
+        "update the inline comments", otherwise="nothing changed: nothing to do"
+    ),
 }
 
 #: When each conditional edge is taken, by (source, target).
@@ -77,7 +99,7 @@ BRANCH_LABELS: dict[tuple[str, str], str] = {
     ("build_pr_context", "read_review_threads"): "new code",
     ("build_pr_context", "__end__"): "nothing new",
     ("run_critic", "answer_critic_doubts"): "uncertain, tries left",
-    ("run_critic", "judge_findings"): "all settled, or no tries left",
+    ("run_critic", "judge_findings"): "nothing to check, all settled, or no tries left",
     ("answer_critic_doubts", "run_critic"): "evidence found",
     ("answer_critic_doubts", "judge_findings"): "nothing found",
 }
@@ -114,6 +136,8 @@ def render_mermaid() -> str:
     Raises KeyError for a node or conditional edge without a note.
     """
     number = {name: n for n, (name, _) in enumerate(NODES, start=1)}
+    edges = build_review_graph().get_graph().edges
+    always_entered = {e.target for e in edges if not e.conditional}
     lines = [_CONFIG, "flowchart TD"]
     for box, title, does in [*_BEFORE, _AFTER]:
         lines.append(f'    {box}["<b>{title}</b><br/>{does}"]:::outside')
@@ -121,16 +145,23 @@ def render_mermaid() -> str:
     for name, n in number.items():
         note = NODE_NOTES[name]
         text = [f"<b>{n} {name}</b>", note.does]
+        otherwise = note.otherwise
         if note.agent:
             text.append(f"<b>AI agent: {note.agent}</b>, {note.when}")
+            if note.when.startswith("only if"):
+                otherwise = (
+                    "otherwise no AI call, goes straight on"
+                    if name in always_entered
+                    else "otherwise the graph skips this node"
+                )
         if note.repo:
             text.append(f"<b>Repo:</b> {note.repo}")
+        text.append(f"<i>{otherwise}</i>")
         lines.append(f'    {name}["{"<br/>".join(text)}"]:::{"ai" if note.agent else "code"}')
 
     lines += ["    checkout --> make_folder", "    make_folder --> __start__"]
     # LangGraph sorts edges by name; run order gives a top-to-bottom layout.
     order = {"__start__": 0, **number, "__end__": len(number) + 1}
-    edges = build_review_graph().get_graph().edges
     for edge in sorted(edges, key=lambda e: (order[e.source], order[e.target])):
         if edge.conditional:
             label = BRANCH_LABELS[edge.source, edge.target]

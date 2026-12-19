@@ -59,6 +59,20 @@ def test_the_diagram_shows_agents_branches_and_the_download() -> None:
     assert "__end__ --> delete_folder" in diagram
 
 
+def test_the_diagram_tells_a_node_that_does_nothing_from_one_that_is_skipped() -> None:
+    # The run always goes through these three; they just make no AI call.
+    for node in ("recheck_previous_findings", "check_developer_explanations", "run_critic"):
+        assert "otherwise no AI call, goes straight on" in line_of(node)
+    # Only conditional edges lead here, so the graph goes around it.
+    assert "otherwise the graph skips this node" in line_of("answer_critic_doubts")
+    # Always calls its agent.
+    assert "otherwise" not in line_of("run_logic_reviewer")
+
+
+def test_every_box_says_what_happens_when_it_has_nothing_to_do() -> None:
+    assert [name for name, _ in NODES if "<i>" not in line_of(name)] == []
+
+
 @pytest.fixture
 def mermaid_ink(monkeypatch) -> list[str]:
     """Stands in for the mermaid.ink web service; returns the requested addresses."""
