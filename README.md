@@ -38,13 +38,13 @@ Reply in the finding's inline thread, or comment `F003: <reason>` on the PR. On 
 ```text
 load_review_state → build_pr_context ──(nothing new)──→ end
   → read_review_threads → recheck_previous_findings → check_developer_explanations
-  → run_logic_reviewer → dedupe_and_file_new_findings → run_critic
+  → run_logic_reviewer → dedupe_and_file_new_findings → run_critic ⇄ answer_critic_doubts
   → judge_findings → post_summary_comment → sync_inline_threads → end
 ```
 
 The logic reviewer looks for logic and security bugs, starting from the diff. To check who uses the changed code, it can read and search the repo at the PR's head commit ([how it works](docs/step-11/step-11-architecture.md)).
 
-A second agent, the critic, then checks each new finding against the code ([how it works](docs/step-12/step-12-architecture.md)). Fixed rules turn its answers into labels: proven findings are marked as issues, unproven ones as suggestions, and weak or rejected ones are folded away. They also set the overall rating ([how it works](docs/step-13/step-13-architecture.md)).
+A second agent, the critic, then checks each new finding against the code. If it is uncertain, the reviewer looks up its doubt and the critic checks once more ([how it works](docs/step-12/step-12-architecture.md)). Fixed rules turn its answers into labels: proven findings are marked as issues, unproven ones as suggestions, and weak or rejected ones are folded away. They also set the overall rating ([how it works](docs/step-13/step-13-architecture.md)).
 
 Findings are stored in a hidden block in the bot's own PR comment, not by LangGraph. This repo reviews its own PRs with [`self-review.yml`](.github/workflows/self-review.yml). Other repos call [`pr-review-reusable.yml`](.github/workflows/pr-review-reusable.yml).
 
@@ -63,4 +63,4 @@ uv run python -m orchestrator.main                               # connectivity 
 
 `--event` takes `opened`, `synchronize`, `reopened` or `push`. Invalid arguments exit with code 2.
 
-To redraw the graph diagram after changing nodes or edges, run `uv run python -m graph.draw_graph`. It writes `docs/review-graph.mmd` and `.png`. The PNG step sends node names and edges to [mermaid.ink](https://mermaid.ink).
+The [graph picture](docs/review-graph.png) shows every node, which ones may call an AI agent, and where the reviewed repo is downloaded and deleted. To redraw it after changing nodes or edges, update the notes in `graph/draw_graph.py` and run `uv run python -m graph.draw_graph`. It writes `docs/review-graph.mmd` and `.png`. The PNG step sends the diagram text to [mermaid.ink](https://mermaid.ink).

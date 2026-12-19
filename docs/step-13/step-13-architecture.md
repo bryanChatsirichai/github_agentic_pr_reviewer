@@ -191,7 +191,6 @@ Only the inside of `judge_findings` changes. It already receives the findings, t
 
 - An AI judge, and the `judge.md` prompt from the first plan
 - A changed confidence: the label replaces it
-- The critic loop (Step 12, tasks 2 and 3). If built, it goes before the judge
 - Labelling earlier findings again on later pushes
 
 ## Known limits

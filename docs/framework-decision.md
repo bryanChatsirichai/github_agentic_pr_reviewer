@@ -4,7 +4,7 @@
 > **Decision:** Use **LangGraph 1.x** (pin `langgraph>=1.2,<2`) with a hand-built `StateGraph` and a Pydantic `state_schema`.
 > **Scope:** Replaces the "LangGraph (candidate)" entry in the system design and resolves the "Agent runtime" open question.
 > **Built:** Step 10 (2026-12-09), in `graph/`. The nodes are in the [system design, section 11.3](agentic-pr-review-system-design.v1.md#113-langgraph-graph-step-10-onward).
-> **Changed since:** Step 14 dropped the parallel reviewers (2026-12-19), so `Send` is not used. The critic loop is planned but not built, and there is no checkpointer. Lookups (Step 11) run in a small loop of our own inside one node (`agents/tool_loop.py`).
+> **Changed since:** Step 14 dropped the parallel reviewers (2026-12-19), so `Send` is not used. The critic's loop is a conditional edge with a counter in the state, and there is no checkpointer. Lookups (Step 11) run in a small loop of our own inside one node (`agents/tool_loop.py`).
 
 The evaluation below is kept as it was made in October 2026.
 
