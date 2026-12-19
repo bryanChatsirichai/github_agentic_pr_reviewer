@@ -21,13 +21,13 @@ from clients.github import (
     set_thread_resolved,
 )
 from graph.graph_state import ReviewGraphState
+from models.finding import FindingStatus
 from models.pr_context import PRContext
-from models.review_result import RATINGS, derived_rating
 from models.review_state import ReviewState
 from models.stored_finding import StoredFinding
-from orchestrator.comment import render_comment, render_dismissed
+from orchestrator.comment import render_comment
 from orchestrator.context_builder import build_context
-from orchestrator.critic import add_doubt, apply_verdict, build_critic
+from orchestrator.critic import build_critic
 from orchestrator.explanations import (
     EXPLAINABLE_STATUSES,
     apply_explanations,
@@ -35,6 +35,7 @@ from orchestrator.explanations import (
     collect_explanations,
     developer_replies,
 )
+from orchestrator.judge import judge_finding, overall_rating
 from orchestrator.memory import (
     drop_duplicates,
     file_new_findings,
@@ -223,7 +224,7 @@ def dedupe_and_file_new_findings_node(graph_state: ReviewGraphState) -> dict:
     """Drop repeats of known findings, then file the rest under new IDs.
 
     Leaves ``pr_context.previous_findings`` as it was: the comment lists
-    only earlier findings as "previous", and rates the new ones separately.
+    only earlier findings as "previous".
     """
     review_state, review_result = graph_state.review_state, graph_state.review_result
     # The prompt asks the reviewer not to repeat known issues; this enforces
@@ -262,10 +263,9 @@ def dedupe_and_file_new_findings_node(graph_state: ReviewGraphState) -> dict:
 
 
 def run_critic_node(graph_state: ReviewGraphState) -> dict:
-    """Let the critic check the new findings against the code before they are
-    posted. Without its answer, a finding is shown as the reviewer reported it."""
-    pr_context, review_result = graph_state.pr_context, graph_state.review_result
-    new_findings = review_result.findings
+    """Ask the critic whether the new findings are real. It only answers;
+    ``judge_findings`` decides what that means for each finding."""
+    pr_context, new_findings = graph_state.pr_context, graph_state.review_result.findings
     if not new_findings:
         flow.info("[agent] critic not called — no new finding")
         return {}
@@ -276,36 +276,45 @@ def run_critic_node(graph_state: ReviewGraphState) -> dict:
     critic = build_critic(build_repo_tools(graph_state.repo_folder, pr_context.head_sha))
     flow.info("[agent] calling critic for %d finding(s)", len(new_findings))
     verdicts = critic.check(pr_context, new_findings)
-
-    shown = []
     for finding in new_findings:
-        verdict = verdicts.get(finding.id)
-        if verdict is None:
-            flow.info("[critic] %s no answer — shown as usual", finding.id)
-        else:
+        if verdict := verdicts.get(finding.id):
             flow.info("[critic] %s %s — %s", finding.id, verdict.answer, verdict.reason)
-            if verdict.answer == "rejected":
-                flow.info("[status] %s open → rejected (critic)", finding.id)
-                continue
-            if verdict.answer == "uncertain":
-                description = add_doubt(finding.description, verdict.reason)
-                finding = finding.model_copy(update={"description": description})
-        shown.append(finding)
+        else:
+            flow.info("[critic] %s no answer", finding.id)
+    return {"critic_answers": verdicts}
 
-    update = {"findings": shown}
-    if len(shown) < len(new_findings):
-        # The reviewer's rating also covered the findings that are gone. The
-        # milder of the two, so that a rejection never makes the rating worse.
-        update["overall_rating"] = min(
-            review_result.overall_rating, derived_rating(shown), key=RATINGS.index
-        )
-    review_state = graph_state.review_state
-    stored = [
-        apply_verdict(f, verdicts[f.id]) if f.id in verdicts else f for f in review_state.findings
-    ]
+
+def judge_findings_node(graph_state: ReviewGraphState) -> dict:
+    """Label the new findings, then rate the PR from all open ones. Rules, not
+    AI: see ``orchestrator/judge.py``. Earlier findings keep their label."""
+    new_ids = {f.id for f in graph_state.review_result.findings}
+    findings = []
+    for finding in graph_state.review_state.findings:
+        if finding.id in new_ids:
+            verdict = graph_state.critic_answers.get(finding.id)
+            finding = judge_finding(finding, verdict)
+            rejected = finding.status is FindingStatus.REJECTED
+            flow.info(
+                "[judge] %s → %s (critic: %s, confidence: %.2f)",
+                finding.id,
+                "dismissed" if rejected else finding.label,
+                verdict.answer if verdict else "no answer",
+                finding.confidence,
+            )
+            if rejected:
+                flow.info("[status] %s open → rejected (critic)", finding.id)
+        findings.append(finding)
+
+    rating = overall_rating(findings)
+    still_open = [f for f in findings if f.status in EXPLAINABLE_STATUSES]
+    flow.info(
+        "[judge] overall: %s — open: %s",
+        rating,
+        ", ".join(f"{f.id} {f.label} {f.severity}" for f in still_open) or "none",
+    )
     return {
-        "review_state": review_state.model_copy(update={"findings": stored}),
-        "review_result": review_result.model_copy(update=update),
+        "review_state": graph_state.review_state.model_copy(update={"findings": findings}),
+        "overall_rating": rating,
     }
 
 
@@ -317,12 +326,13 @@ def post_summary_comment_node(graph_state: ReviewGraphState) -> dict:
     review_state = _record_reviewed_code(
         graph_state.review_state, pr_context, graph_state.recheck_unanswered_files
     )
-    # Earlier rejections are already listed under "Previous findings".
-    previous_ids = {f.id for f in pr_context.previous_findings}
-    dismissed = [
-        f for f in review_state.findings if f.rejected_by == "critic" and f.id not in previous_ids
+    stored = {f.id: f for f in review_state.findings}
+    # Saved descriptions are cut to a limit; the comment shows them in full.
+    new_findings = [
+        stored[f.id].model_copy(update={"description": f.description})
+        for f in review_result.findings
     ]
-    comment = render_comment(pr_context, review_result) + render_dismissed(dismissed)
+    comment = render_comment(pr_context, new_findings, graph_state.overall_rating)
     save_memory(graph_state.pr_number, comment, review_state)
     flow.info(
         "[exit] review posted at %s — %d new finding(s), %d in state",

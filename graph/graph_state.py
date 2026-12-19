@@ -4,9 +4,11 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from models.critic_verdict import CriticVerdict
 from models.pr_context import PRContext
 from models.review_result import ReviewResult
 from models.review_state import ReviewState
+from orchestrator.judge import Rating
 
 
 class ReviewGraphState(BaseModel):
@@ -37,6 +39,9 @@ class ReviewGraphState(BaseModel):
     #: Files holding a finding the re-check got no answer for.
     recheck_unanswered_files: set[str] = Field(default_factory=set)
     #: The reviewer's result; after ``dedupe_and_file_new_findings``, only the
-    #: new findings, with their stored IDs and lines; after ``run_critic``,
-    #: without the rejected ones.
+    #: new findings, with their stored IDs and lines.
     review_result: ReviewResult | None = None
+    #: The critic's answers by finding ID. A finding without one is missing.
+    critic_answers: dict[str, CriticVerdict] = Field(default_factory=dict)
+    #: The PR's result, set by ``judge_findings``.
+    overall_rating: Rating | None = None

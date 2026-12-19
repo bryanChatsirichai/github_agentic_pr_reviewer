@@ -9,16 +9,13 @@ from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 
 from models.critic_verdict import CriticReview, CriticVerdict
-from models.finding import FindingStatus
-from models.stored_finding import MAX_DESCRIPTION_CHARS, StoredFinding
 from orchestrator import critic as critic_module
-from orchestrator.critic import Critic, apply_verdict, critic_totals
+from orchestrator.critic import Critic, critic_totals
 from tests.helpers import (
     ScriptedToolModel,
     lookup_request,
     make_context,
     make_finding,
-    make_stored_finding,
 )
 
 
@@ -32,35 +29,6 @@ def verdict(
     answer: str, reason: str = "line 10\nblocks zero", finding_id: str = "F001"
 ) -> CriticVerdict:
     return CriticVerdict(finding_id=finding_id, answer=answer, reason=reason)
-
-
-# --- apply_verdict ---------------------------------------------------------
-
-
-def test_a_confirmed_finding_is_unchanged() -> None:
-    assert apply_verdict(make_stored_finding(), verdict("confirmed")) == make_stored_finding()
-
-
-def test_a_rejected_finding_keeps_who_and_why() -> None:
-    rejected = apply_verdict(make_stored_finding(), verdict("rejected"))
-    assert (rejected.status, rejected.rejected_by) == (FindingStatus.REJECTED, "critic")
-    assert rejected.rejection_reason == "line 10 blocks zero"
-
-
-def test_an_uncertain_finding_stays_open_and_can_still_be_loaded() -> None:
-    # Over the description limit, the saved state could not be read back.
-    long = make_stored_finding(description="d" * MAX_DESCRIPTION_CHARS)
-    doubted = apply_verdict(long, verdict("uncertain"))
-    assert doubted.status is FindingStatus.OPEN
-    assert doubted.description.startswith("⚠️ **Needs verification:** line 10 blocks zero\n\nd")
-    # Like every other cut text, it says that something is missing.
-    assert doubted.description.endswith("…")
-    assert StoredFinding.model_validate(doubted.model_dump()) == doubted
-
-
-def test_a_long_doubt_does_not_push_out_the_description() -> None:
-    doubted = apply_verdict(make_stored_finding(), verdict("uncertain", "x" * 5_000))
-    assert doubted.description.endswith(make_stored_finding().description)
 
 
 # --- Critic.check ----------------------------------------------------------

@@ -18,7 +18,8 @@ recheck_previous_findings     ``[skip-check]`` ``[recheck]`` ``[status]``
 check_developer_explanations  ``[explain]`` ``[status]``
 run_logic_reviewer            ``[download]`` ``[tool]`` ``[review]``
 dedupe_and_file_new_findings  ``[dedupe]`` ``[file]``
-run_critic                    ``[tool]`` ``[critic]`` ``[status]``
+run_critic                    ``[tool]`` ``[critic]``
+judge_findings                ``[judge]`` ``[status]``
 post_summary_comment          ``[post]`` ``[exit]``
 sync_inline_threads           ``[threads]``
 ============================  ==========================================
@@ -49,11 +50,12 @@ A reply alone does not start a run, so it is read on the next run with
 new code.
 
 When the reviewer found something new, the critic checks those findings
-before they are posted: one run for all of them.
+before they are posted: one run for all of them. The judge (plain code) then
+labels them, and sets the PR's overall rating from all open findings.
 
-Neither the re-check agent nor the judge runs alone: whenever there is new
-code, the reviewer looks at it for new issues, since a fix can introduce
-one. That is why no edge skips ``run_logic_reviewer``.
+Neither the re-check agent nor the explanation judge runs alone: whenever
+there is new code, the reviewer looks at it for new issues, since a fix can
+introduce one. That is why no edge skips ``run_logic_reviewer``.
 
 Errors from GitHub and the LLM layers propagate out of ``invoke`` unchanged;
 ``orchestrator.main`` turns them into exit 1. Nothing is posted on failure,
@@ -72,6 +74,7 @@ from graph.nodes import (
     build_pr_context_node,
     check_developer_explanations_node,
     dedupe_and_file_new_findings_node,
+    judge_findings_node,
     load_review_state_node,
     post_summary_comment_node,
     read_review_threads_node,
@@ -93,6 +96,7 @@ NODES: list[tuple[str, Callable[[ReviewGraphState], dict]]] = [
     ("run_logic_reviewer", run_logic_reviewer_node),
     ("dedupe_and_file_new_findings", dedupe_and_file_new_findings_node),
     ("run_critic", run_critic_node),
+    ("judge_findings", judge_findings_node),
     ("post_summary_comment", post_summary_comment_node),
     ("sync_inline_threads", sync_inline_threads_node),
 ]
@@ -114,7 +118,8 @@ def build_review_graph() -> CompiledStateGraph:
     builder.add_edge("check_developer_explanations", "run_logic_reviewer")
     builder.add_edge("run_logic_reviewer", "dedupe_and_file_new_findings")
     builder.add_edge("dedupe_and_file_new_findings", "run_critic")
-    builder.add_edge("run_critic", "post_summary_comment")
+    builder.add_edge("run_critic", "judge_findings")
+    builder.add_edge("judge_findings", "post_summary_comment")
     builder.add_edge("post_summary_comment", "sync_inline_threads")
     builder.add_edge("sync_inline_threads", END)
     return builder.compile()

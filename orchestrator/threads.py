@@ -11,6 +11,7 @@ from typing import Any
 
 from models.finding import FindingStatus
 from models.stored_finding import StoredFinding
+from orchestrator.comment import suggestion_marks
 
 #: Statuses whose finding should have an open thread on its line.
 _OPEN_STATUSES = frozenset({FindingStatus.OPEN, FindingStatus.REOPENED})
@@ -130,6 +131,7 @@ def plan_thread_actions(
     =====================  ==================  ==============================
     open / reopened        none, line in diff  new inline comment
     open / reopened        none, off the diff  nothing (summary only)
+    open / reopened, weak  none                nothing (summary only)
     resolved               not told "Fixed"    reply "Fixed", resolve
     rejected / closed      not told so         reply "Dismissed"/"Closed",
                                                resolve
@@ -150,8 +152,10 @@ def plan_thread_actions(
     for finding in findings:
         thread = threads.get(finding.id)
         if thread is None:
-            if finding.status in _OPEN_STATUSES and finding.line in commentable.get(
-                finding.file, ()
+            if (
+                finding.status in _OPEN_STATUSES
+                and finding.label != "weak"
+                and finding.line in commentable.get(finding.file, ())
             ):
                 plan.new_threads.append(
                     NewThread(finding.id, finding.file, finding.line, _thread_body(finding))
@@ -221,12 +225,13 @@ def _thread_body(finding: StoredFinding) -> str:
     """The inline comment for ``finding``, starting with its marker."""
     # Title on one line: it came from an editable comment (the state block).
     title = " ".join(finding.title.split())
+    mark, doubt = suggestion_marks(finding)
     return "\n".join(
         [
             finding_marker(finding.id),
-            f"**{finding.id} — {title}** · severity: **{finding.severity}**",
+            f"**{mark}{finding.id} — {title}** · severity: **{finding.severity}**",
             "",
-            finding.description,
+            doubt + finding.description,
             "",
             "_If this is intentional, reply here explaining why; an accepted "
             "explanation dismisses the finding on the bot's next review._",

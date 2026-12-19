@@ -1,8 +1,8 @@
 """The critic: checks each new finding against the code before it is posted.
 
 A second agent with the reviewer's lookup tools answers ``confirmed``,
-``rejected`` or ``uncertain`` for every new finding. Without an answer, a
-finding stays as the reviewer reported it.
+``rejected`` or ``uncertain`` for every new finding. What each answer does to
+a finding is decided by the judge (``orchestrator/judge.py``).
 """
 
 import logging
@@ -19,14 +19,12 @@ from agents.reviewer_agents.factory import PROMPTS_DIR, render_pr_context
 from agents.structured import ask_structured
 from agents.tool_loop import look_up_code
 from models.critic_verdict import CriticReview, CriticVerdict
-from models.finding import Finding, FindingStatus
+from models.finding import Finding
 from models.pr_context import PRContext
-from models.stored_finding import MAX_DESCRIPTION_CHARS, StoredFinding, cut_text
-from orchestrator.memory import transition
 
 flow = logging.getLogger("pr-reviewer.flow")
 
-__all__ = ["Critic", "add_doubt", "apply_verdict", "build_critic", "critic_totals"]
+__all__ = ["Critic", "build_critic", "critic_totals"]
 
 #: For the run summary: how often the critic ran in this process (one review
 #: run), and its latest answer by finding ID.
@@ -93,27 +91,3 @@ def _render_findings(findings: list[Finding]) -> str:
         for f in findings
     ]
     return "\n".join(["## Findings to check", *(" ".join(line.split()) for line in lines)])
-
-
-def apply_verdict(finding: StoredFinding, verdict: CriticVerdict) -> StoredFinding:
-    """Return ``finding`` as the critic's answer leaves it.
-
-    Rejected → status ``rejected`` with the reason; uncertain → still open,
-    with the doubt in its description; confirmed → unchanged.
-    """
-    if verdict.answer == "rejected":
-        rejected = transition(finding, FindingStatus.REJECTED, rejected_by="critic")
-        return rejected.model_copy(update={"rejection_reason": verdict.reason})
-    if verdict.answer == "uncertain":
-        # Cut: a description over the limit makes the saved state unreadable.
-        description = cut_text(
-            add_doubt(finding.description, verdict.reason), MAX_DESCRIPTION_CHARS
-        )
-        return finding.model_copy(update={"description": description})
-    return finding
-
-
-def add_doubt(description: str, reason: str) -> str:
-    """Put the critic's doubt in front of a finding's description, so the
-    summary comment and the inline thread both show it."""
-    return f"⚠️ **Needs verification:** {reason}\n\n{description}"

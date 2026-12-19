@@ -443,8 +443,8 @@ def test_main_logs_when_each_node_starts_and_finishes(stub_review, caplog) -> No
         "[node-2] build_pr_context: start",
         "[node-2] build_pr_context: done",
     ]
-    assert len(lines) == 20
-    assert lines[-1] == "[node-10] sync_inline_threads: done"
+    assert len(lines) == 22
+    assert lines[-1] == "[node-11] sync_inline_threads: done"
 
 
 def stub_totals(monkeypatch, agents, iterations=0, **answers) -> None:
@@ -979,10 +979,12 @@ def test_main_applies_the_critics_answers(monkeypatch, stub_review, caplog) -> N
 
     assert asked == [["F001", "F002", "F003"]]
     assert "[status] F002 open → rejected (critic)" in caplog.text
+    assert "[judge] F003 → suggestion (critic: uncertain, confidence: 0.90)" in caplog.text
+    assert "[judge] overall: request_changes — open: F001 normal medium, F003" in caplog.text
     shown, folded = visible(stub_review).split("<details>")
-    assert "### F001" in shown and "### F003" in shown and "F002" not in shown
+    assert "### F001" in shown and "F002" not in shown
     assert shown.count("Needs verification") == 1
-    assert "⚠️ **Needs verification:** why F003" in shown.split("### F003")[1]
+    assert "⚠️ **Needs verification:** why F003" in shown.split("### 💡 Suggestion: F003")[1]
     assert "**F002**" in folded and "why F002" in folded
     saved = parse_state_block(stub_review["body"]).findings
     assert [(f.status, f.rejected_by) for f in saved] == [
@@ -993,7 +995,9 @@ def test_main_applies_the_critics_answers(monkeypatch, stub_review, caplog) -> N
     [(_, post_args, _)] = stub_review["thread_calls"]
     threads = post_args[-1]
     assert [t["line"] for t in threads] == [2, 16]
-    assert "Needs verification" in threads[1]["body"]
+    assert "💡 Suggestion: F003" in threads[1]["body"]
+    assert "⚠️ **Needs verification:** why F003" in threads[1]["body"]
+    assert [f.label for f in saved] == ["normal", "normal", "suggestion"]
 
 
 @pytest.mark.parametrize("post_fails, exit_code", [(False, 0), (True, 1)])
@@ -1038,16 +1042,33 @@ def test_main_approves_when_the_critic_rejected_everything(monkeypatch, stub_rev
     assert "1 possible issue was checked and dismissed" in visible(stub_review)
 
 
-def test_main_is_never_rated_worse_because_of_a_rejection(monkeypatch, stub_review) -> None:
-    findings = [
-        make_finding(title="Crashes if user is None", line=2, severity=Severity.HIGH),
-        make_finding(title="Divides by zero", line=9),
+def test_main_keeps_labels_and_rates_earlier_findings_on_the_next_push(
+    monkeypatch, stub_review
+) -> None:
+    files = [{"filename": "src/cli.py", "sha": "blob111", "patch": "@@ -0,0 +1,20 @@"}]
+    # Confidence alone would make both normal: their saved label must win.
+    earlier = [
+        make_stored_finding(label="suggestion", severity=Severity.HIGH, confidence=0.99),
+        make_stored_finding(id="F002", label="weak", severity=Severity.HIGH, confidence=0.99),
     ]
-    stub_critic(monkeypatch, findings, {"F002": "rejected"}, rating="comment")
+    state = make_review_state(reviewed_sha="oldsha0001", next_id=3, findings=earlier)
+    monkeypatch.setattr(nodes_module, "load_memory", lambda pr: state)
+    monkeypatch.setattr(
+        nodes_module, "build_context", lambda pr, state: make_context(changed_files=files)
+    )
+    asked = stub_critic(monkeypatch, [], {})
 
-    assert main(["--pr", "42", "--event", "opened"]) == 0
+    assert main(["--pr", "42", "--event", "synchronize"]) == 0
 
-    assert "**Overall: comment**" in visible(stub_review)
+    assert asked == []
+    shown, folded = visible(stub_review).split("<details>")
+    assert "**Overall: comment**" in shown
+    assert "open · suggestion" in shown and "F002" not in shown
+    assert "**F002**" in folded
+    saved = parse_state_block(stub_review["body"]).findings
+    assert [f.label for f in saved] == ["suggestion", "weak"]
+    [(_, post_args, _)] = stub_review["thread_calls"]
+    assert ["F001" in t["body"] for t in post_args[-1]] == [True]  # none for the weak one
 
 
 def test_main_does_not_report_a_rejected_finding_again(monkeypatch, stub_review) -> None:

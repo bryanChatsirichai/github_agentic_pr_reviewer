@@ -235,6 +235,11 @@ def render_explanation(
         # Title on one line: it comes from an editable comment.
         f"Title: {' '.join(finding.title.split())}",
         f"Description: {finding.description}",
+    ]
+    if finding.critic_doubt:
+        # The comment asks the developer to verify this, so replies answer it.
+        lines.append(f"Critic's doubt: {' '.join(finding.critic_doubt.split())}")
+    lines += [
         "",
         f"## Current code around line {finding.line}",
         "```",
