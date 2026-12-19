@@ -169,7 +169,7 @@ The log shows how each decision was made:
 
 | Part | File | Job |
 |---|---|---|
-| Rules (new) | `orchestrator/judge.py` | `judge_finding` picks the label, `overall_rating` rates the PR. Holds `REPORT_THRESHOLD = 0.90` and `SUGGESTION_THRESHOLD = 0.70` |
+| Rules (new) | `orchestrator/judge.py` | `judge_finding` picks the label, `overall_rating` rates the PR. Its limits, `REPORT_THRESHOLD = 0.90` and `SUGGESTION_THRESHOLD = 0.70`, are in `review_limits.py` |
 | Node (new) | `graph/nodes.py` · `judge_findings_node` | Applies the rules and logs each decision |
 | Critic | `graph/nodes.py` · `run_critic_node` | Only returns its answers, in `critic_answers` |
 | Saved finding | `models/stored_finding.py` | New fields `label` and `critic_doubt` |
@@ -191,7 +191,6 @@ Only the inside of `judge_findings` changes. It already receives the findings, t
 
 - An AI judge, and the `judge.md` prompt from the first plan
 - A changed confidence: the label replaces it
-- The critic loop (Step 12, tasks 2 and 3). If built, it goes before the judge
 - Labelling earlier findings again on later pushes
 
 ## Known limits

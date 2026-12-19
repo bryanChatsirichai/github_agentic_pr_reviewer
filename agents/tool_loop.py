@@ -10,16 +10,11 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
 from agents.llm import agent_totals, log_usage
+from review_limits import MAX_LOOKUPS, MAX_ROUNDS, MAX_SECONDS
 
 flow = logging.getLogger("pr-reviewer.flow")
 
 __all__ = ["look_up_code"]
-
-# A safety stop for a model that never stops asking, set high on purpose:
-# lower them once the [tool] summary lines show what real PRs need.
-MAX_ROUNDS = 20
-MAX_LOOKUPS = 100
-MAX_SECONDS = 60 * 60
 
 
 def look_up_code(

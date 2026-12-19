@@ -12,13 +12,9 @@ from models.finding import FindingStatus, Severity
 from models.stored_finding import StoredFinding
 from orchestrator.explanations import EXPLAINABLE_STATUSES
 from orchestrator.memory import transition
+from review_limits import REPORT_THRESHOLD, SUGGESTION_THRESHOLD
 
 Rating = Literal["approve", "comment", "request_changes"]
-
-#: Reviewer confidence needed for each label when the critic could not settle
-#: a finding. Below ``SUGGESTION_THRESHOLD`` it is weak.
-REPORT_THRESHOLD = 0.90
-SUGGESTION_THRESHOLD = 0.70
 
 
 def judge_finding(finding: StoredFinding, verdict: CriticVerdict | None) -> StoredFinding:
