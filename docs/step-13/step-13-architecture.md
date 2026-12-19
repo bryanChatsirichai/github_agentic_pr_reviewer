@@ -1,6 +1,6 @@
 # Architecture after Step 13: a judge labels each finding
 
-> **Status (2026-12-19):** built and covered by automatic tests. Not yet run on a real PR.
+> **Status (2026-12-19):** built, covered by automatic tests and run on real PRs. What has been seen on GitHub: [roadmap, Step 13](../implementation-roadmap.md).
 
 Since Step 12, the critic checks each new finding against the code. But a finding it couldn't prove was shown almost like a proven one, and could still make the bot ask for changes. Step 13 adds a judge that decides how each finding is shown.
 

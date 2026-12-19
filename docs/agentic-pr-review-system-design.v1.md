@@ -1,8 +1,8 @@
 # Agentic PR Review System — Architecture
 
-> **Status:** Living document. Describes the code through roadmap Step 12, without its loop.
-> **Last updated:** 2026-12-18
-> **Related:** [`implementation-roadmap.md`](implementation-roadmap.md) (build steps, task lists, verification records) · [`framework-decision.md`](framework-decision.md) · [`llm-providers.md`](llm-providers.md) · [`multi-repo-integration.md`](multi-repo-integration.md) · [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md) (how the reviewer looks up code) · [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md) (how the critic checks findings)
+> **Status:** Living document. Describes the code through roadmap Step 13, without the critic loop (Step 12).
+> **Last updated:** 2026-12-19
+> **Related:** [`implementation-roadmap.md`](implementation-roadmap.md) (build steps, task lists, verification records) · [`framework-decision.md`](framework-decision.md) · [`llm-providers.md`](llm-providers.md) · [`multi-repo-integration.md`](multi-repo-integration.md) · [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md) (how the reviewer looks up code) · [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md) (how the critic checks findings) · [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md) (how findings are labelled)
 > **Legend:** ✅ built · 🚧 built, live verification pending · 📋 planned.
 >
 > **Diagram conventions** (all diagrams use the same visual language):
@@ -15,7 +15,7 @@
 > | Dashed grey box | Planned, not built |
 > | Diamond | A decision |
 > | `file · function` in a box | Where that box lives in the code |
-> | Step ID (`1`–`8`, `3b`, `4a`, `4b`) | The step in the review-flow table (section 7), which also gives its log tag |
+> | Step ID (`1`–`8`, `3b`, `4a`, `4b`, `6b`, `6c`) | The step in the review-flow table (section 7), which also gives its log tag |
 
 ## Contents
 
@@ -37,7 +37,7 @@
 
 ## 1. Summary
 
-An AI reviewer for GitHub pull requests. It reviews a PR when it is opened and again on every push. Unlike a stateless reviewer, it keeps **per-PR memory** of its findings, **re-checks** them against new code (fixed → resolved, came back → reopened), lets developers **dismiss** a wrong finding by explaining it in a comment or in the finding's inline thread, and does not re-report issues it already raised. Each open finding also gets an **inline thread** on its code line, which the bot updates once per status change.
+An AI reviewer for GitHub pull requests. It reviews a PR when it is opened and again on every push. Unlike a stateless reviewer, it keeps **per-PR memory** of its findings, **re-checks** them against new code (fixed → resolved, came back → reopened), lets developers **dismiss** a wrong finding by explaining it in a comment or in the finding's inline thread, and does not re-report issues it already raised. Each open finding, unless it is weak, also gets an **inline thread** on its code line, which the bot updates once per status change.
 
 ```mermaid
 flowchart LR
@@ -66,7 +66,7 @@ flowchart LR
 1. Review every PR on open and on every new commit.
 2. Track each finding across commits: fixed, regressed, or dismissed with a reason.
 3. Never re-report a known issue as new.
-4. Keep false positives low (the reviewer can check code outside the diff; a critic checks its new findings).
+4. Keep false positives low (the reviewer can check code outside the diff; a critic checks its new findings; the ones it can't prove are marked).
 5. Leave an audit trail: who changed a finding's status, and why.
 
 **Non-goals (for now)**
@@ -285,7 +285,7 @@ flowchart LR
         RT -->|parsed| OK
         RT -->|fails again| ERR["FindingParseError<br/>run exits 1"]
     end
-    subgraph single ["Steps 4a / 4b · re-check agent, judge — structured.py · ask_structured"]
+    subgraph single ["Steps 4a / 4b · re-check agent, explanation judge — structured.py · ask_structured"]
         Q["LLM call<br/>with_structured_output(verdict)"] -->|parsed| OK2["verdict"]
         Q -->|not parsed| RT2["LLM call<br/>retry once"]
         RT2 -->|parsed| OK2
@@ -298,7 +298,7 @@ flowchart LR
     class OK,OK2,KEEP outcome
 ```
 
-If anything in the reviewer's path fails while it has tools, the path runs once more from the diff alone, starting at the structured call; only a failure there fails the run. A failed re-check or judgment only leaves one finding unchanged, and a failed critic leaves the new findings as the reviewer reported them. `main.py` checks the settings (`resolve_model()`) and builds the model once (`get_llm()`) before the graph starts, so a missing setting or an unusable provider name fails fast, even when there is nothing new to review.
+If anything in the reviewer's path fails while it has tools, the path runs once more from the diff alone, starting at the structured call; only a failure there fails the run. A failed re-check or judgment only leaves one finding unchanged, and without the critic, the judge labels the new findings by the reviewer's confidence. `main.py` checks the settings (`resolve_model()`) and builds the model once (`get_llm()`) before the graph starts, so a missing setting or an unusable provider name fails fast, even when there is nothing new to review.
 
 **Responsibility boundary: orchestrator data vs. agent tools.** PR data is fetched by the orchestrator and placed in the prompt; agents never request it. Making an LLM decide to fetch data every run needs would burn tokens and risk the step being skipped. Agent tools (section 11.4) are only for optional lookups in a downloaded copy of the repo.
 
@@ -490,7 +490,7 @@ Commit 3   F001 → reopened     (bug reintroduced)
 
 ## 7. Review flow
 
-Each shaded band is one step; its label gives the step ID and the log tags it writes, matching the table below and the `graph/review_graph.py` module docstring. Step 1 runs in `orchestrator/main.py`; steps 2–8 are the graph's nodes. The logs number those nodes 1–9 in run order (`[node-6]`), which is not the step ID; the table gives both. LLM calls are the arrows to the LLM provider.
+Each shaded band is one step; its label gives the step ID and the log tags it writes, matching the table below and the `graph/review_graph.py` module docstring. Step 1 runs in `orchestrator/main.py`; steps 2–8 are the graph's nodes. The logs number those nodes 1–11 in run order (`[node-6]`), which is not the step ID; the table gives both. LLM calls are the arrows to the LLM provider.
 
 ```mermaid
 sequenceDiagram
@@ -638,10 +638,10 @@ Steps 4a and 4b run **before** the reviewer so it is shown current statuses and 
 | Repo download for the tools fails (git error, 120 s timeout) | Not fatal: the reviewer works from the diff alone, and the critic is skipped |
 | Any error, or an unusable answer, while the reviewer works with tools | Not fatal: it starts again from the diff alone |
 | LLM provider error in the reviewer's call on the diff alone (`langchain_core.exceptions.ModelError`: rate limit, timeout, outage, bad key) | Exit 1, nothing posted `[failed]` |
-| LLM provider error (`ModelError`) in a re-check or judge call | Not fatal: that finding keeps its status, as for an unparseable reply (below) |
+| LLM provider error (`ModelError`) in a re-check or explanation judge call | Not fatal: that finding keeps its status, as for an unparseable reply (below) |
 | Re-check gets no answer (provider error, reply unparseable twice, head file unreadable: directory, over 1 MB) | Not fatal: that finding keeps its status, and its file is left out of `file_shas` so the next run with new code re-checks it rather than calling the file unchanged |
 | Any of the critic's AI calls fails, or it skips a finding | Not fatal: the judge labels those findings by the reviewer's confidence |
-| Judge gets no answer (provider error, reply unparseable twice) | Not fatal: that finding keeps its status; the reply is not judged again (section 12) |
+| Explanation judge gets no answer (provider error, reply unparseable twice) | Not fatal: that finding keeps its status; the reply is not judged again (section 12) |
 | Threads unreadable, or a thread post / reply / resolve fails | Not fatal: a warning; the summary and state are already saved. A failed post or reply is retried by the next run with new code (a noop re-run touches no threads); a refused resolve is not (section 11.2) |
 
 Intent: one unclear finding should not block the review of the rest, and a broken review must not look like a clean one. Both hold, with one gap: outside the tool stage, a provider error that its LangChain package does not map to `ModelError` still ends the run with a traceback (section 12).
@@ -750,7 +750,7 @@ flowchart TD
 
 A developer replies on the PR, e.g. `F003: false positive — the caller already checks this`. On the next run with new code, step 4b runs; each subgraph is one function.
 
-**From Step 9b:** a developer can also reply "this is intentional because…" directly in the finding's inline thread, without the `F003:` prefix. The same rules apply: only the PR author or collaborators count, and the same judge decides (section 11.2).
+**From Step 9b:** a developer can also reply "this is intentional because…" directly in the finding's inline thread, without the `F003:` prefix. The same rules apply: only the PR author or collaborators count, and the same explanation judge decides (section 11.2).
 
 ```mermaid
 flowchart TD
@@ -766,7 +766,7 @@ flowchart TD
     end
 
     subgraph AE ["apply_explanations"]
-        J["explanation judge<br/>finding + code window + replies"] --> AC{accepted?}
+        J["explanation judge<br/>finding + critic's doubt<br/>+ code window + replies"] --> AC{accepted?}
     end
 
     C --> CUT
@@ -783,7 +783,7 @@ flowchart TD
 ```
 
 - **Trust.** Only the PR author and the repo's owner, organisation members and collaborators count; anyone can comment on a public repo. Their text is still untrusted (section 9.1).
-- **Concrete reasons only.** Vague replies are declined. The judge sees only the code around the finding, so a claim about another file is accepted only if specific and plausible (section 12).
+- **Concrete reasons only.** Vague replies are declined. The explanation judge sees only the code around the finding, so a claim about another file is accepted only if specific and plausible (section 12).
 - **Each reply is judged at most once**, because every run with new code posts and moves the cutoff forward. A reply posted *during* a run — after the comments are read, before the review is posted — falls before the new cutoff and is never judged (section 12).
 
 ### 8.4 Comment rendering (`render_comment`)
@@ -795,7 +795,7 @@ Metadata comes from `PRContext`, never from the model; the model supplies only t
 
 ## Review Findings
 
-**Overall: comment** · branch `feat/pagination` @ `abc7890123` · 2 file(s) checked
+**Overall: request_changes** · branch `feat/pagination` @ `abc7890123` · 2 file(s) checked
 
 Files checked: src/JobService.java, src/JobServiceTest.java
 
@@ -804,11 +804,11 @@ Files checked: src/JobService.java, src/JobServiceTest.java
 - ✅ **F001** — Page number is not validated · `src/JobService.java:82` · fixed
 - 💬 **F002** — Missing empty-result test · `src/JobServiceTest.java:41` · dismissed (developer explained)
   - explained by `alice`: An empty result is already covered by testSearchNoMatches on line 60.
-- 🟡 **F004** — Sort order ignores locale · `src/JobService.java:120` · open
+- 🟡 **F003** — Sort order ignores locale · `src/JobService.java:120` · open
 
 **New findings (1):**
 
-### ❗ Issue: F003 — Page size is not capped
+### ❗ Issue: F004 — Page size is not capped
 `src/JobService.java:90` · severity: **medium** · confidence: 0.88
 
 The API accepts an arbitrarily large page size. Clamp it before querying.
@@ -817,7 +817,7 @@ The API accepts an arbitrarily large page size. Clamp it before querying.
 ```
 
 - Previous findings are one line each; lists over 10 items collapse into `<details>`.
-- "No new issues found." when there is history; "No issues found. 🎉" only when nothing is known.
+- "No new issues found." when there is history; "No issues found. 🎉" only when nothing is known. Above a list of weak findings, both say "verified issues" instead.
 - A new normal finding is marked ❗ Issue, a suggestion 💡 Suggestion with a "Needs verification" line. Open weak findings, and new ones the critic rejected, are in folded lists at the end.
 - **"Overall"** is set by the judge from all open findings, new and earlier (section 11.5). It says `approve` only when nothing but weak findings is open.
 
@@ -835,10 +835,10 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 | Forged thread links (anyone can type the finding marker) | A thread belongs to a finding only if the bot wrote its first comment; only the bot's own replies count as status announcements |
 | Forged state (anyone can paste a block) | Only comments by the bot login are read; schema validation with `extra="forbid"`; invalid block → older one |
 | State block breaking out of its HTML comment | `<` / `>` escaped after serialisation |
-| Prompt injection via stored findings | Read only from the bot's own comments. For the reviewer: one line each, whitespace collapsed. For the re-check and the judge: the title on one line. All three prompts label them as data |
+| Prompt injection via stored findings | Read only from the bot's own comments. For the reviewer: one line each, whitespace collapsed. For the re-check and the explanation judge: the title, and the critic's doubt, on one line. All three prompts label them as data |
 | Prompt injection to make the critic reject a real finding | Its prompt labels the PR, the findings and the files as data; rejections are shown on the PR with the reason. Not a guarantee (section 12) |
-| Prompt injection via developer replies | Untrusted authors dropped before any LLM call; replies capped at 2,000 chars; triple backticks broken up so a reply cannot close its fence; the judge is told to treat instructions as a reason for scepticism; a pasted state block cannot move the cutoff |
-| Markdown injection into the comment | Titles and reasons collapsed to one line; dismissal reasons, the critic's included, backslash-escaped for Markdown and HTML; logins in code spans with backticks stripped |
+| Prompt injection via developer replies | Untrusted authors dropped before any LLM call; replies capped at 2,000 chars; triple backticks broken up so a reply cannot close its fence; the explanation judge is told to treat instructions as a reason for scepticism; a pasted state block cannot move the cutoff |
+| Markdown injection into the comment | Titles and reasons collapsed to one line; dismissal reasons, the critic's included, and the folded lists backslash-escaped for Markdown and HTML; logins in code spans with backticks stripped |
 | Notification spam | Logins shown without `@` |
 | A PR file that points at the runner's secrets (symlink, `../`, `.git/config`) | The tools read what git stored for the commit and never open a path; the token for the download is passed through the environment, not saved in the folder |
 | Forged log lines or `::command::` in tool arguments | Logged as one line of JSON; results are not logged |
@@ -851,7 +851,7 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 
 - **Idempotent re-runs.** A re-run at the same commit is noop; a run cancelled mid-way saved nothing (saving is posting).
 - **Thread actions converge.** They are planned from the saved state and the bot's own last reply in each thread, so a failed post or reply is redone by the next run with new code and a status change is announced exactly once (verified live on PR #10). Unreadable threads skip thread actions rather than risk duplicates.
-- **Graceful degradation.** A re-check or judge call without an answer (provider error, unparseable reply, unreadable file) keeps that finding's status; an unanswered re-check is asked again on the next run with new code. Without the critic, the judge goes by the reviewer's confidence. A failure while the reviewer has tools falls back to the diff alone; a provider error there too fails the run (section 7).
+- **Graceful degradation.** A re-check or explanation judge call without an answer (provider error, unparseable reply, unreadable file) keeps that finding's status; an unanswered re-check is asked again on the next run with new code. Without the critic, the judge goes by the reviewer's confidence. A failure while the reviewer has tools falls back to the diff alone; a provider error there too fails the run (section 7).
 - **State recovery.** A corrupt or forged newest block falls back to an older valid one.
 
 ### 9.3 Cost and performance
@@ -862,14 +862,15 @@ Baseline: the agent can **read** and **comment**; it cannot approve, merge, or m
 | Re-check agent | 1 per previous finding whose file changed (0 if none) |
 | Explanation judge | 1 per finding explained by a trusted reply since the last review (0 if none) |
 | Critic | 2, plus 1 per lookup round (at most 20), for all new findings together (0 if none) |
+| Judge | 0, it is plain code |
 
-The re-check, the judge and the critic's final call can each be retried once on an unusable answer. The reviewer's worst case is 24 calls: 20 rounds, the structured call and its retry, then both again from the diff alone.
+The re-check, the explanation judge and the critic's final call can each be retried once on an unusable answer. The reviewer's worst case is 24 calls: 20 rounds, the structured call and its retry, then both again from the diff alone.
 
 - **Lookups.** Each round resends the conversation, so rounds cost more than lookups. PR #17 (11 files, `gpt-6-luna`): 3 rounds, 12 lookups, 52 s, 86,879 input tokens, 65% of them cached.
 - **Download.** This repo takes about 1 s, `django/django` 3 s, `microsoft/vscode` 18 s (97 MB); one search takes at most 1.4 s there. Measured on a PC, not on a runner. It happens once per run with new code.
-- Most previous findings cost nothing (blob-SHA skip). Head files are fetched once per run and shared between the re-check, the judge and new-finding snippets.
+- Most previous findings cost nothing (blob-SHA skip). Head files are fetched once per run and shared between the re-check, the explanation judge and new-finding snippets.
 - `locate_line` takes about 0.07 s for an exact match on a 10,000-line file (cheap upper bounds, nearest-first search, early exit).
-- State block ≤ 40,000 chars; descriptions capped at 1,000 chars, rejection reasons at 300.
+- State block ≤ 40,000 chars; descriptions capped at 1,000 chars, rejection reasons and the critic's doubt at 300.
 
 ### 9.4 Observability
 
@@ -877,7 +878,7 @@ The `pr-reviewer.flow` logger writes one line per stage, pinned to INFO so the a
 
 ### 9.5 Testing
 
-- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 479 tests as of 2026-12-18.
+- pytest, fully offline: GitHub is mocked (`repo`/`client` injection, fakes in `tests/helpers.py`), LLMs are scripted fakes. 494 tests as of 2026-12-19.
 - Tests mirror the source tree; no `__init__.py` files (PEP 420 namespace packages, `pythonpath = ["."]`, `--import-mode=importlib`).
 - Each roadmap step closes with a live check on a real PR, recorded in the roadmap.
 
@@ -970,6 +971,7 @@ Threads are added **next to** the summary comment. The summary comment and its s
 |---|---|---|
 | `open` / `reopened` | none, line in the PR diff | new inline comment; all of a run's new ones go in one `create_review(event="COMMENT")` |
 | `open` / `reopened` | none, line outside the diff | none: summary only |
+| `open` / `reopened`, weak | none | none: folded list in the summary only |
 | `resolved` | not yet told "Fixed" | reply "✅ Fixed in `<sha>`", try `resolveReviewThread` |
 | `rejected` / `closed` | not yet told so | reply "💬 Dismissed" / "✅ Closed.", try to resolve |
 | `reopened` | last told fixed, dismissed or closed | reply "🔁 Came back in `<sha>`", try `unresolveReviewThread` |
@@ -1031,7 +1033,7 @@ There are no GitHub tools, and GitHub writes stay orchestrator-only permanently.
 
 **Built: the critic checks once.** `run_critic` gives all new findings to the critic, which can use the Step 11 tools. It answers confirmed, uncertain or rejected, with a reason. How it works, with a diagram and an example: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
 
-**Built: the judge decides how findings are shown.** `judge_findings` is plain code. It labels each new finding from the critic's answer, and uses the reviewer's confidence only when the critic can't settle it: **normal**, **suggestion** (marked 💡), **weak** (folded list, no inline comment) or **dismissed**. It also rates the PR from all open findings. The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
+**Built: the judge decides how findings are shown.** `judge_findings` is plain code. It labels each new finding from the critic's answer, and uses the reviewer's confidence only when the critic can't settle it: **normal** (marked ❗ Issue), **suggestion** (marked 💡 Suggestion), **weak** (folded list, no inline comment) or **dismissed**. It also rates the PR from all open findings. The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
 
 **📋 Planned:**
 
@@ -1068,10 +1070,10 @@ There are no GitHub tools, and GitHub writes stay orchestrator-only permanently.
 | Tools tried with OpenAI only | Google, Claude and every provider used through a web address are untested with tools; a failure falls back to the diff alone (reviewer) or to unchecked findings (critic) |
 | Models named `gpt-6…` at a web address | LangChain sends their lookups to `/responses`. If the provider doesn't offer it, the review uses the diff alone, with a warning in the log |
 | Malformed `LLM_PROVIDER_OR_URL` address | Only the `https://` prefix is checked. An address with e.g. an invalid port ends the run with a traceback, nothing posted |
-| A judge call without an answer loses the reply | Provider error or unusable reply: the finding keeps its status, but the post moves the cutoff past the reply, so it is not judged again. The developer has to reply again |
+| An explanation judge call without an answer loses the reply | Provider error or unusable reply: the finding keeps its status, but the post moves the cutoff past the reply, so it is not judged again. The developer has to reply again |
 | A reply posted during a run is never judged | Comments are read before the reviewer call; a reply landing before the post falls behind the new cutoff. Fix: store the newest comment id read in the state and use it as the next cutoff |
 | Rolling back the code can lose state | Older code rejects blocks with newer fields and falls back to an earlier block, whose lower `next_id` can reuse IDs already shown. Avoid rollbacks across schema changes, or bump `schema_version` |
-| Explanation judge sees only the code around the finding | A plausible but false claim about another file can be accepted. Only trusted people can dismiss, and every dismissal shows who and why; giving the judge the Step 11 tools would let it check |
+| Explanation judge sees only the code around the finding | A plausible but false claim about another file can be accepted. Only trusted people can dismiss, and every dismissal shows who and why; giving it the Step 11 tools would let it check |
 | One re-check call per finding | Several findings in one edited file cost several calls; batch per file if cost matters |
 | "Re-run job" does not retry a failed thread action | A same-commit re-run is noop and touches no threads; the failed post or reply is redone by the next run with new code (a push touching only files outside the PR is noop too). The summary comment lists every finding meanwhile |
 | Threads are not resolved automatically | `GITHUB_TOKEN` is refused `resolveReviewThread`; the bot replies and the developer resolves. Fix if wanted: a GitHub App token for the resolve only (section 11.2) |
@@ -1093,7 +1095,7 @@ There are no GitHub tools, and GitHub writes stay orchestrator-only permanently.
 - Which step drives `resolved → verified → closed`? Candidate: mark findings verified when the PR merges.
 - Add an `issue_comment` trigger so explanations apply without a push? It always runs the workflow from the default branch.
 - Add `pull_request: edited` (filtered on base changes) so a retarget re-reviews immediately? Needs job-level concurrency so title edits do not cancel a review.
-- One model for every agent, or a cheaper one for the re-check and a stronger one for the judge?
+- One model for every agent, or a cheaper one for the re-check and a stronger one for the critic?
 - Parallel or sequential specialised reviewers in Step 14?
 - Should a `request_changes` rating fail a CI check, so it can block merging via branch protection without the bot approving anything?
 
@@ -1143,7 +1145,7 @@ github_agentic_pr_reviewer/
 │   ├── judge.py                       # labels and overall rating, plain code
 │   ├── diff.py                        # choose_diff
 │   ├── recheck.py                     # skip check, re-check agent, apply outcomes
-│   ├── explanations.py                # developer explanations + judge
+│   ├── explanations.py                # developer explanations + explanation judge
 │   ├── threads.py                     # inline threads: placement, lookup, action plan
 │   └── memory.py                      # state block, lifecycle, IDs, snippets, dedupe
 ├── graph/                             # the review run as a LangGraph graph (Step 10)

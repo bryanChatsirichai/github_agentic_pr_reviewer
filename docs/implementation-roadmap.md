@@ -1,6 +1,6 @@
 # Implementation Roadmap — Setup to Prototype
 
-> **Status:** Steps 0–11 done; Step 12's critic built and run on a real PR, a live rejection still to be seen; Step 13's judge built, not yet run on a real PR
+> **Status:** Steps 0–11 done; Step 12's critic built and run on a real PR, a live rejection still to be seen; Step 13's judge built and run on real PRs, some marks still to be seen
 > **Companion to:** `agentic-pr-review-system-design.v1.md`
 > **Purpose:** Break the design into small, modular, verifiable steps. Each step is self-contained and can only depend on earlier steps. Finish a step → verify it → move on. No step requires hopping between unrelated parts of the codebase.
 
@@ -615,7 +615,7 @@ tests/orchestrator/test_critic.py
 
 ### [ ] Step 13 — Judge + confidence policy
 
-**Status (2026-12-19):** built and covered by automatic tests; not yet run on a real PR. The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
+**Status (2026-12-19):** built, covered by automatic tests and run with a real model on PRs #22 and #23. Not done yet: some marks have not been seen on GitHub (last live check). The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
 
 **Goal:** One place decides how each finding is shown and what the PR's overall rating is.
 
@@ -633,14 +633,19 @@ docs/step-13/
 **Tasks:**
 1. [x] Judge node: labels each new finding normal, suggestion, weak or dismissed. Changed from the plan: plain code instead of an AI agent, and no adjusted confidence.
 2. [x] Rules: the critic's answer first, then the confidence (`REPORT_THRESHOLD = 0.90`, `SUGGESTION_THRESHOLD = 0.70`). Changed from the plan: 0.70 instead of 0.75.
-3. [x] Summary comment and inline comments follow the label. Changed from the plan: weak findings are in a folded list instead of hidden.
+3. [x] Summary comment and inline comments follow the label: ❗ Issue for normal, 💡 Suggestion, and a folded list for weak. Changed from the plan: weak findings are folded instead of hidden.
 4. [x] The judge sets the overall rating from all open findings, and the reviewer AI is no longer asked for one. Added to the plan.
 
 **Done when:** On a real PR, a normal finding and a suggestion have the right marks in the summary and inline comments, and a weak finding is only in the folded list. The AI can't be made to give each answer on demand, so a label that doesn't come up is accepted on the automatic tests.
 
-**Live check:**
+**Verified (2026-12-19):** `uv run pytest` — 494 passed, offline.
 
-- [ ] A review on a real PR, here or in another repo, shows the labels and the overall rating properly on GitHub.
+**Live checks:**
+
+- [x] **Normal findings and the rating:** test PR #23 at `a3bedff`. Three planted bugs were labelled normal, each with an inline comment on the right line. Overall `request_changes`, from two medium findings. F003 had confidence 0.84 and was still normal, so the critic's answer came first.
+- [x] **A second push:** PR #23 at `924a45a`. All three showed as fixed, with one "✅ Fixed" reply each. The new F004 was normal and low, so overall went to `comment`.
+- [x] **No findings:** PR #22 at `9d184de`, 30 files. Overall `approve`.
+- [ ] **The marks:** ❗ Issue (added after the PR #23 runs), 💡 Suggestion and the folded list of weak findings display properly on GitHub.
 
 ---
 
