@@ -36,9 +36,8 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 class Reviewer:
     """A reviewer agent: one system prompt bound to one chat model.
 
-    ``name`` is the prompt file's stem (e.g. ``"logic-reviewer"``); with
-    multiple reviewers it becomes each finding's ``source_reviewer`` tag.
-    Without ``tools`` it reviews from the diff alone.
+    ``name`` is the prompt file's stem (e.g. ``"logic-reviewer"``), shown in
+    log lines. Without ``tools`` it reviews from the diff alone.
     """
 
     name: str

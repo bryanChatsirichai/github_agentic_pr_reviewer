@@ -14,6 +14,7 @@ from langchain_core.exceptions import ModelRateLimitError
 
 import clients.github as github_client
 import graph.nodes as nodes_module
+import graph.review_graph as review_graph_module
 import orchestrator.main as main_module
 from agents.llm import AgentTotals
 from agents.reviewer_agents.parser import FindingParseError
@@ -442,12 +443,14 @@ def test_main_logs_when_each_node_starts_and_finishes(stub_review, caplog) -> No
         "[node-2] build_pr_context: done",
     ]
     assert len(lines) == 22
-    assert lines[-1] == "[node-11] sync_inline_threads: done"
+    assert lines[-1] == "[node-12] sync_inline_threads: done"
 
 
-def stub_totals(monkeypatch, agents, iterations=0, **answers) -> None:
+def stub_totals(monkeypatch, agents, iterations=0, checked_again=0, **answers) -> None:
     monkeypatch.setattr(main_module.llm, "agent_totals", agents)
-    monkeypatch.setattr(main_module, "critic_totals", lambda: (iterations, Counter(answers)))
+    monkeypatch.setattr(
+        main_module, "critic_totals", lambda: (iterations, Counter(answers), checked_again)
+    )
 
 
 def summary_lines(caplog) -> list[str]:
@@ -464,7 +467,7 @@ def test_main_ends_with_the_totals_of_the_run(
         "logic-reviewer": AgentTotals(llm_calls=4, lookup_rounds=3, lookups=12),
         "critic": AgentTotals(llm_calls=3, lookup_rounds=1, lookups=2),
     }
-    stub_totals(monkeypatch, agents, 1, confirmed=1, uncertain=1)
+    stub_totals(monkeypatch, agents, 1, confirmed=1, rejected=1)
     if provider_fails:
         def fail(ctx):
             raise ModelRateLimitError("slow down")
@@ -478,8 +481,9 @@ def test_main_ends_with_the_totals_of_the_run(
     assert summary_lines(caplog) == [
         "re-check: 1 LLM call",
         "logic-reviewer: 4 LLM calls (3 lookup rounds, 12 lookups)",
-        "critic: 3 LLM calls (1 lookup round, 2 lookups), 1 iteration",
-        "critic result: 2 findings checked: 1 confirmed, 0 rejected, 1 uncertain",
+        "critic: 3 LLM calls (1 lookup round, 2 lookups)",
+        "critic iterations: 1 of 2, no uncertain findings",
+        "critic result: 2 findings checked: 1 confirmed, 1 rejected, 0 uncertain",
     ]
     last = caplog.records[-1].getMessage()
     assert last.startswith(tag)
@@ -489,9 +493,27 @@ def test_main_ends_with_the_totals_of_the_run(
 def test_main_summary_counts_findings_without_an_answer(monkeypatch, stub_review, caplog) -> None:
     stub_totals(monkeypatch, {}, 1, **{"no answer": 1})
     main(["--pr", "42", "--event", "opened"])
-    assert summary_lines(caplog) == [
+    assert summary_lines(caplog)[-1] == (
         "critic result: 1 finding checked: 0 confirmed, 0 rejected, 0 uncertain, 1 no answer"
-    ]
+    )
+
+
+@pytest.mark.parametrize(
+    "limit, iterations, checked_again, answers, expected",
+    [
+        (2, 1, 0, {"confirmed": 7}, "1 of 2, no uncertain findings"),
+        (2, 2, 1, {"confirmed": 1}, "2 of 2, 1 uncertain finding checked again"),
+        (2, 1, 0, {"uncertain": 2}, "1 of 2, the reviewer found nothing about the doubts"),
+        (1, 1, 0, {"uncertain": 1}, "1 of 1, the loop is off"),
+    ],
+)
+def test_main_summary_says_how_often_the_critic_ran_and_why(
+    monkeypatch, stub_review, caplog, limit, iterations, checked_again, answers, expected
+) -> None:
+    monkeypatch.setattr(main_module, "MAX_REVIEW_ITERATIONS", limit)
+    stub_totals(monkeypatch, {}, iterations, checked_again, **answers)
+    main(["--pr", "42", "--event", "opened"])
+    assert f"critic iterations: {expected}" in summary_lines(caplog)
 
 
 @pytest.mark.parametrize(
@@ -504,7 +526,7 @@ def test_main_summary_says_why_the_critic_was_skipped(
     stub_totals(monkeypatch, {})
     stub_critic(monkeypatch, findings, {}, downloaded=False)
     main(["--pr", "42", "--event", "opened"])
-    assert summary_lines(caplog) == [f"critic: skipped, {reason}"]
+    assert summary_lines(caplog) == [f"critic iterations: 0 of 2, skipped, {reason}"]
 
 
 def test_main_logs_no_done_line_for_the_node_that_failed(
@@ -936,7 +958,7 @@ def stub_critic(monkeypatch, findings, answers, *, downloaded=True) -> list:
     finding ID. Returns the IDs of each critic call."""
     asked = []
 
-    def check(context, new_findings):
+    def check(context, new_findings, doubts, evidence):
         asked.append([f.id for f in new_findings])
         return {
             i: CriticVerdict(finding_id=i, answer=answer, reason=f"why {i}")
@@ -945,6 +967,12 @@ def stub_critic(monkeypatch, findings, answers, *, downloaded=True) -> list:
 
     monkeypatch.setattr(nodes_module, "download_reviewed_repo", lambda folder, sha: downloaded)
     monkeypatch.setattr(nodes_module, "build_critic", lambda tools: SimpleNamespace(check=check))
+    # No evidence, so the critic is not asked again: see stub_loop for that.
+    monkeypatch.setattr(
+        nodes_module,
+        "build_doubt_answerer",
+        lambda tools: SimpleNamespace(answer=lambda context, findings, doubts: {}),
+    )
     monkeypatch.setattr(
         nodes_module,
         "build_reviewer",
@@ -1010,7 +1038,7 @@ def test_main_downloads_once_for_both_agents_and_deletes_it_at_the_end(
         downloads.append(folder)
         return True
 
-    def check(context, findings):
+    def check(context, findings, doubts, evidence):
         critic_saw_the_code.append((downloads[0] / "code.py").exists())
         return {}
 
@@ -1099,3 +1127,102 @@ def test_main_shows_findings_as_usual_without_the_critics_answer(
     assert asked == calls
     assert "### ❗ Issue: F001 — Missing input validation" in visible(stub_review)
     assert parse_state_block(stub_review["body"]).findings[0].status is FindingStatus.OPEN
+
+
+# --- the critic's loop -----------------------------------------------------
+
+
+def stub_loop(monkeypatch, findings, critic_answers, evidence, *, limit) -> list:
+    """As ``stub_critic``, with one dict of answers per critic run and the
+    reviewer's ``evidence`` by finding ID. A run too many raises IndexError.
+
+    Returns the calls in order: ``("critic", ids, doubts, evidence)`` and
+    ``("reviewer", ids, doubts)``. Reasons read ``why F001 (1)`` for run 1.
+    """
+    calls = []
+
+    def check(context, asked, doubts, evidence):
+        calls.append(("critic", [f.id for f in asked], doubts, evidence))
+        run = sum(call[0] == "critic" for call in calls)
+        return {
+            i: CriticVerdict(finding_id=i, answer=answer, reason=f"why {i} ({run})")
+            for i, answer in critic_answers[run - 1].items()
+        }
+
+    def answer(context, asked, doubts):
+        calls.append(("reviewer", [f.id for f in asked], doubts))
+        return evidence
+
+    stub_critic(monkeypatch, findings, {})
+    monkeypatch.setattr(nodes_module, "build_critic", lambda tools: SimpleNamespace(check=check))
+    monkeypatch.setattr(
+        nodes_module, "build_doubt_answerer", lambda tools: SimpleNamespace(answer=answer)
+    )
+    monkeypatch.setattr(review_graph_module, "MAX_REVIEW_ITERATIONS", limit)
+    return calls
+
+
+def test_main_sends_only_uncertain_findings_back(monkeypatch, stub_review) -> None:
+    findings = [
+        make_finding(title="Crashes if user is None", line=2),
+        make_finding(title="Divides by zero", line=9),
+        make_finding(title="May send twice", line=16),
+    ]
+    first = {"F001": "confirmed", "F002": "rejected", "F003": "uncertain"}
+    evidence = {"F003": "retry.py:21 retries after a timeout"}
+    calls = stub_loop(monkeypatch, findings, [first, {"F003": "confirmed"}], evidence, limit=2)
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    doubts = {"F003": "why F003 (1)"}
+    assert calls == [
+        ("critic", ["F001", "F002", "F003"], {}, {}),
+        ("reviewer", ["F003"], doubts),
+        ("critic", ["F003"], doubts, evidence),
+    ]
+    assert "### ❗ Issue: F003" in visible(stub_review)
+    saved = parse_state_block(stub_review["body"]).findings
+    assert [(f.status, f.label) for f in saved] == [
+        (FindingStatus.OPEN, "normal"),
+        (FindingStatus.REJECTED, "normal"),
+        (FindingStatus.OPEN, "normal"),
+    ]
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_main_runs_the_critic_at_most_limit_times(monkeypatch, stub_review, limit) -> None:
+    # A limit of 1 turns the loop off: the reviewer is never asked.
+    calls = stub_loop(
+        monkeypatch, [make_finding()], [{"F001": "uncertain"}] * 5, {"F001": "x"}, limit=limit
+    )
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    assert [call[0] for call in calls] == ["critic", *["reviewer", "critic"] * (limit - 1)]
+    assert f"**Needs verification:** why F001 ({limit})" in visible(stub_review)
+
+
+@pytest.mark.parametrize(
+    "evidence, runs",
+    [({}, ["critic", "reviewer"]), ({"F001": "x"}, ["critic", "reviewer", "critic"])],
+    ids=["the reviewer found nothing", "the second check failed"],
+)
+def test_main_keeps_the_first_answer_when_a_try_brings_nothing(
+    monkeypatch, stub_review, evidence, runs
+) -> None:
+    calls = stub_loop(
+        monkeypatch, [make_finding()], [{"F001": "uncertain"}, {}], evidence, limit=2
+    )
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    assert [call[0] for call in calls] == runs
+    assert "**Needs verification:** why F001 (1)" in visible(stub_review)
+
+
+def test_main_does_not_loop_when_every_finding_is_settled(monkeypatch, stub_review) -> None:
+    calls = stub_loop(monkeypatch, [make_finding()], [{"F001": "confirmed"}], {}, limit=3)
+
+    assert main(["--pr", "42", "--event", "opened"]) == 0
+
+    assert [call[0] for call in calls] == ["critic"]

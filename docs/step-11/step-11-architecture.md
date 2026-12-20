@@ -2,14 +2,24 @@
 
 Before Step 11 the AI reviewer saw only the PR's diff, so it missed bugs that a change causes in files the PR does not touch. Now it starts from the same diff and can look up other code in the repo before it answers.
 
-![Review graph after Step 11, with the inside of run_logic_reviewer](step-11-architecture.png)
+```mermaid
+flowchart TD
+    DL["Download my-app at the PR's latest commit<br/>download_reviewed_repo.py"] --> AI["AI reads the diff<br/>and any lookup results"]
+    AI --> Q{"AI decides:<br/>look something up?"}
+    Q -->|yes| T["Our code runs the tools<br/>search_code · read_file · list_files"]
+    T -->|results| AI
+    Q -->|"no, or a limit is reached"| R["AI gives its review<br/>factory.py checks the answer"]
 
-The graph has the same 9 nodes as in Step 10. Only `run_logic_reviewer` changed (green). Amber is the AI's decision. Blue happens before the graph starts.
+    classDef ai fill:#fff4d6,stroke:#c99a1d,color:#5a4300
+    class AI,Q,R ai
+```
+
+All of this happens inside one graph node, `run_logic_reviewer`. Amber boxes use AI. `my-app` stands for the repo being reviewed.
 
 ## Two downloads
 
 - **`github_agentic_pr_reviewer`** (this repo) is the program that does the reviewing.
-- **`my-app`** stands for the repo being reviewed, where the PR was opened.
+- **`my-app`** is the repo being reviewed, where the PR was opened.
 
 | | What | Who downloads it | When |
 |---|---|---|---|
@@ -74,11 +84,11 @@ Every round sends the whole conversation again, so rounds cost more than lookups
 | Lookups, in total | 100 |
 | Time | 60 minutes |
 
-These are a safety stop, set high for the prototype. Choose lower values in `agents/tool_loop.py` from what the logs show.
+These are a safety stop, set high for the prototype. Choose lower values in `review_limits.py` from what the logs show.
 
 ## In the logs
 
-The first PR #17 run (11 changed files), in the log format of Step 11 and shortened:
+The numbers of the first PR #17 run (11 changed files), in today's log format and shortened:
 
 ```text
 [node-6] run_logic_reviewer: start
@@ -87,13 +97,13 @@ The first PR #17 run (11 changed files), in the log format of Step 11 and shorte
 [tool] {"read_file": {"path": "graph/nodes.py", "start_line": 160, "line_count": 80}}
 ...
 [tool] 3 round(s), 12 lookup(s), 52 s, 86879 input tokens
-[review] 1 finding(s), rating=request_changes
+[review] 1 finding(s)
 [node-6] run_logic_reviewer: done in 53.4 s
 ...
-[done] exit 0 — review posted, 4 LLM call(s), 3 round(s), 12 lookup(s)
+[summary] logic-reviewer: 4 LLM calls (3 lookup rounds, 12 lookups)
 ```
 
-Each `[tool]` line with a tool name is one lookup; the results are not logged. The last line totals the whole run.
+Each `[tool]` line with a tool name is one lookup; the results are not logged. The `[summary]` line at the end of the run totals them.
 
 ## When something fails
 

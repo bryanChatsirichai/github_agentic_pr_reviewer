@@ -3,13 +3,16 @@
 > **Status:** Decided (2026-10-22)
 > **Decision:** Use **LangGraph 1.x** (pin `langgraph>=1.2,<2`) with a hand-built `StateGraph` and a Pydantic `state_schema`.
 > **Scope:** Replaces the "LangGraph (candidate)" entry in the system design and resolves the "Agent runtime" open question.
-> **Implemented:** Step 10 (2026-12-09) in `graph/`: `graph_state.py` (state), `nodes.py` (9 nodes), `review_graph.py` (wiring). Names differ from the sketch below: the state is `ReviewGraphState`, and the steps are the nodes listed in the design doc, section 11.3. No `Send`, loop or checkpointer yet; those come with Steps 12–14. Step 11's lookups run inside one node, in a small loop of our own (`agents/tool_loop.py`), not `create_agent`: the model chooses what to look up, the graph still decides what happens next.
+> **Built:** Step 10 (2026-12-09), in `graph/`. The nodes are in the [system design, section 11.3](agentic-pr-review-system-design.v1.md#113-langgraph-graph-step-10-onward).
+> **Changed since:** Step 14 dropped the parallel reviewers (2026-12-19), so `Send` is not used. The critic's loop is a conditional edge with a counter in the state, and there is no checkpointer. Lookups (Step 11) run in a small loop of our own inside one node (`agents/tool_loop.py`).
+
+The evaluation below is kept as it was made in October 2026.
 
 ---
 
 ## Why this decision was needed
 
-The agentic layer (Phase 6 of the roadmap) needs to express a very specific shape:
+The agentic layer (Phase E of the roadmap) needs to express a very specific shape:
 
 1. **Deterministic, explicit control flow** — a fixed pipeline: load memory → compute incremental diff → run 3–4 specialized reviewers (parallel) → critic with a *conditional loop back* (re-investigate if evidence is insufficient, bounded by `MAX_REVIEW_ITERATIONS`) → judge → update memory → post GitHub review.
 2. **Persistent structured state between runs** — previous findings, finding lifecycle (open/resolved/rejected/reopened), reviewed SHA — stored as JSON/SQLite and passed in/out of the workflow as a typed object.
@@ -82,21 +85,13 @@ Three candidates were evaluated (versions as of October 2026): LangGraph 1.2.16,
 
 **Use LangGraph 1.x with a hand-built `StateGraph`.**
 
-1. Define `ProjectReviewState` as a Pydantic model used as the `state_schema`.
-2. Model each pipeline step (load memory, diff, reviewers, critic, judge, update memory, post) as a named node; wire conditional edges for the critic loop-back.
-3. Use `Send` for the parallel specialized reviewers, each receiving scoped, pre-fetched context.
-4. Enforce `MAX_REVIEW_ITERATIONS` via `recursion_limit` and/or an explicit state counter.
-5. Persist between runs by serializing state in/out (JSON/SQLite as per the design doc); a checkpointer is optional.
-6. Select the ChatModel provider (anthropic/openai/google-genai) from env config.
-
 **Do NOT use `create_agent` / `create_react_agent`:**
 - `create_react_agent` is deprecated in LangGraph 1.0 (replaced by LangChain's `create_agent`);
 - both are autonomous ReAct loops where the model decides next tool calls, and `create_agent` does not support Pydantic state schemas — precisely wrong for an orchestrator-controlled design.
 
-**Pydantic state gotchas to plan around:**
+**Pydantic state gotchas:**
 - Nodes *read* a Pydantic state as an object (`state.x`) but write back plain partial dicts.
-- `graph.invoke()` returns a dict, not a model instance — re-wrap with `ProjectReviewState(**result)` before persisting.
-- Decide node state-access style up front (`state.attr` vs `state["attr"]`); changing the schema type later forces edits across every node.
+- `graph.invoke()` returns a dict, not a model instance — so `run_review` reads the fields it needs from the dict.
 - Found in Step 10 (langgraph 1.2.16): LangGraph rebuilds the Pydantic state before **every** node, not only on input. A wrong type a node returns fails at the *next* node (pydantic `ValidationError`), and a convertible one is converted silently (a list becomes a set).
 
 ---

@@ -169,7 +169,7 @@ The log shows how each decision was made:
 
 | Part | File | Job |
 |---|---|---|
-| Rules (new) | `orchestrator/judge.py` | `judge_finding` picks the label, `overall_rating` rates the PR. Holds `REPORT_THRESHOLD = 0.90` and `SUGGESTION_THRESHOLD = 0.70` |
+| Rules (new) | `orchestrator/judge.py` | `judge_finding` picks the label, `overall_rating` rates the PR. Its limits, `REPORT_THRESHOLD = 0.90` and `SUGGESTION_THRESHOLD = 0.70`, are in `review_limits.py` |
 | Node (new) | `graph/nodes.py` · `judge_findings_node` | Applies the rules and logs each decision |
 | Critic | `graph/nodes.py` · `run_critic_node` | Only returns its answers, in `critic_answers` |
 | Saved finding | `models/stored_finding.py` | New fields `label` and `critic_doubt` |
@@ -185,19 +185,18 @@ Worth knowing before changing this code:
 
 ## If it becomes an AI agent later
 
-Only the inside of `judge_findings` changes. It already receives the findings, the critic's answers and the confidence, and returns labels. The rules stay as the fallback for when the AI gives no answer. The likely reason to switch is Step 14, where three reviewers may report findings that need comparing.
+Only the inside of `judge_findings` changes. It already receives the findings, the critic's answers and the confidence, and returns labels. The rules stay as the fallback for when the AI gives no answer.
 
 ## Not included
 
 - An AI judge, and the `judge.md` prompt from the first plan
 - A changed confidence: the label replaces it
-- The critic loop (Step 12, tasks 2 and 3). If built, it goes before the judge
 - Labelling earlier findings again on later pushes
 
 ## Known limits
 
 - A serious bug can be labelled weak. It is then only in the folded list and does not affect the rating.
 - A label can become outdated when later code makes the bug easier to prove.
-- The AI still sets the severity, so a similar bug can be medium on one PR and low on another.
+- The AI still sets the severity, so a similar bug can be medium on one PR and low on another. Since Step 14 the prompt defines each level; whether that is enough is not known yet.
 - Repos that use the reviewer from `main` get Step 13 as soon as it is merged.
 - Going back to an older version afterwards loses saved findings on open PRs, because old code refuses data with new fields.
