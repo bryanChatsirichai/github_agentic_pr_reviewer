@@ -3,7 +3,7 @@
 Why it exists
     Every GitHub Actions run starts on a fresh runner, so nothing written to
     disk survives. Instead, the state rides inside the bot's own PR comment
-    as a hidden ``<!-- ai-review-state:v1 {json} -->`` block (design section 10):
+    as a hidden ``<!-- ai-review-state:v1 {json} -->`` block (design section 6.2):
     invisible on the rendered page, returned verbatim by the API.
 
 How it is shaped

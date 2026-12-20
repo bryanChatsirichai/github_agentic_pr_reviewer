@@ -15,8 +15,6 @@ already checks this``. On the next run:
 
 Replies are untrusted: anyone allowed to comment can write anything, so
 the judge weighs them as data and is told to ignore instructions in them.
-
-Step 9 status: done (Task 4).
 """
 
 import logging

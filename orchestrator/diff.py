@@ -1,9 +1,7 @@
 """Which diff the reviewer sees — full PR or only what changed since the last review.
 
-Step 8 status:
-
-- ``full_diff`` — done (Task 1): the whole PR, as Phase B reviewed it.
-- ``choose_diff`` — done (Task 2): the full / incremental / noop decision.
+- ``full_diff``: the whole PR.
+- ``choose_diff``: the full / incremental / noop decision.
 """
 
 import logging

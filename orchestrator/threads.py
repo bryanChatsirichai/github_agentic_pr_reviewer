@@ -1,8 +1,8 @@
 """Inline review threads (Step 9b) — pure helpers, no GitHub calls.
 
 Decides where a finding's inline comment can go and which thread actions
-bring the PR's threads in line with the review state. ``main.py`` does the
-I/O through ``clients.github``.
+bring the PR's threads in line with the review state. ``graph/nodes.py`` does
+the I/O through ``clients.github``.
 """
 
 import re

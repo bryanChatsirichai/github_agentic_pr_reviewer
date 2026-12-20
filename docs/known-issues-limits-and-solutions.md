@@ -1,6 +1,6 @@
 # Known issues, limits and potential solutions
 
-Problems found while testing the reviewer, and what could fix them. Smaller accepted limits are in the [system design, section 12](agentic-pr-review-system-design.v1.md#12-limitations-risks-and-open-questions).
+Problems found while testing the reviewer, and what could fix them. Below them is a list of [smaller limits](#smaller-limits).
 
 | # | Issue | Severity | Status |
 |---|---|---|---|
@@ -36,7 +36,7 @@ The bot keeps a PR's findings in a hidden block inside its own comment, next to 
 
 That is room for about 38 findings with 600-character descriptions, or 28 with full-length ones. Normal PRs stay well below this.
 
-**Over 40,000:** the oldest dismissed findings are dropped first. Open, reopened and fixed findings are never dropped, because the next run would report them again under a new ID. If it still doesn't fit, the run fails and posts nothing.
+**Over 40,000:** the oldest dismissed findings are dropped first. Open, reopened and fixed findings are never dropped, because the next run would report them again under a new ID. If it still doesn't fit, the run fails with `StateTooLargeError` and posts nothing.
 
 **Over 65,536 in total:** the code doesn't check the visible review and the memory together. GitHub rejects the comment, and the run fails the same way.
 
@@ -87,3 +87,41 @@ To remove the cut entirely, build new inline comments from the full description.
 **Impact.** Small: the secret was already in the PR, and has to be replaced either way. But the copy stays after the code is cleaned up.
 
 **Possible fix, if it becomes a problem.** Mask values that look like keys before saving. The re-check searches for the saved lines in the new code, so it must still find them after masking.
+
+---
+
+## Smaller limits
+
+Accepted for now.
+
+| Limit | Impact and mitigation |
+|---|---|
+| Provider errors outside `ModelError` | LangChain maps most provider errors to `langchain_core.exceptions.ModelError`, but not HTTP 409, 413 and 422 (OpenAI, Anthropic and Google), a failed connection (Google), or, from an OpenAI-compatible address, HTTP 402 (out of credit) and an error sent with status 200. In the reviewer's tool stage these fall back to the diff alone; in any other LLM call they end the run with a traceback, nothing posted |
+| Lookups see one repo at one commit | No git history, other repos, installed packages or submodules; Git LFS files show as pointer text |
+| Secrets committed to the reviewed repo | The reviewer can read them like any other file and send them to the LLM provider. A finding next to one also copies it into the bot's comment ([issue 5](#5-a-secret-in-the-code-is-copied-into-the-bots-comment)) |
+| A finding the critic wrongly rejects cannot be brought back | It is not reported again on that PR, even if the code changes. The folded list shows it once with the reason |
+| A serious bug can be labelled weak | It is only in the folded list and does not affect the rating |
+| A label is never updated | Later code can make a suggestion easier to prove, but it stays a suggestion until fixed or dismissed |
+| The AI sets the severity | A similar bug can be medium on one PR and low on another, which changes the rating. The prompt defines each level; whether that is enough is not known yet |
+| The critic uses the same model as the reviewer | It may miss the same things. A second model needs new settings in every caller repo |
+| Text in a PR could talk the critic into rejecting a finding | Its prompt says to ignore such text, which is not a guarantee; matters more if outsiders can open PRs |
+| Tools tried with OpenAI only | Google, Claude and every provider used through a web address are untested with tools; a failure falls back to the diff alone (reviewer) or to unchecked findings (critic) |
+| Models named `gpt-6…` at a web address | LangChain sends their lookups to `/responses`. If the provider doesn't offer it, the review uses the diff alone, with a warning in the log |
+| Malformed `LLM_PROVIDER_OR_URL` address | Only the `https://` prefix is checked. An address with e.g. an invalid port ends the run with a traceback, nothing posted |
+| An explanation judge call without an answer loses the reply | Provider error or unusable reply: the finding keeps its status, but the post moves the cutoff past the reply, so it is not judged again. The developer has to reply again |
+| A reply posted during a run is never judged | Comments are read before the reviewer call; a reply landing before the post falls behind the new cutoff. Fix: store the newest comment id read in the state and use it as the next cutoff |
+| Rolling back the code can lose state | Older code rejects blocks with newer fields and falls back to an earlier block, whose lower `next_id` can reuse IDs already shown. Avoid rollbacks across schema changes, or bump `schema_version` |
+| Explanation judge sees only the code around the finding | A plausible but false claim about another file can be accepted. Only trusted people can dismiss, and every dismissal shows who and why; giving it the Step 11 tools would let it check |
+| One re-check call per finding | Several findings in one edited file cost several calls; batch per file if cost matters |
+| "Re-run job" does not retry a failed thread action | A same-commit re-run is noop and touches no threads; the failed post or reply is redone by the next run with new code (a push touching only files outside the PR is noop too). The summary comment lists every finding meanwhile |
+| Threads are not resolved automatically | `GITHUB_TOKEN` is refused `resolveReviewThread`; the bot replies and the developer resolves. Fix if wanted: a GitHub App token for the resolve only ([design, section 11.2](agentic-pr-review-system-design.v1.md#112-inline-review-threads-step-9b)) |
+| Outdated threads stay where they were | A finding whose code moved keeps its thread on the old line; not re-posted |
+| Replies are read on the next run with new code | No `issue_comment` trigger yet |
+| PR comments listed up to three times per run | Cheap; could be merged |
+| Dismissals saved before 2026-11-01 | Show the label without the "explained by" line |
+| Dedupe misses heavy rewordings at a moved line | A duplicate may be filed |
+| Fork PRs | No secrets and a read-only token: no review, no state |
+| Pushes made with `GITHUB_TOKEN` | Start no workflow run; reviewed on the next human push |
+| Per-PR findings | A dismissal on PR B is not carried to PR A when B merges into A |
+| API caps | Compare lists ≤ 300 files (treated as full), PR files ≤ 3,000; `patch` may be missing for large or binary files; file contents over 1 MB unreadable |
+| Unpinned reviewer version | Callers run the reviewer from `main`; pinning changes both `@main` and the checkout `ref` |
