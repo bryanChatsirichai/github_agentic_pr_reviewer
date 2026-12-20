@@ -1,25 +1,8 @@
-"""ReviewState — the per-PR memory carried from one review run to the next.
+"""ReviewState: the per-PR memory carried from one review run to the next.
 
-Why it exists
-    Every GitHub Actions run starts on a fresh runner, so nothing written to
-    disk survives. Instead, the state rides inside the bot's own PR comment
-    as a hidden ``<!-- ai-review-state:v1 {json} -->`` block (design section 6.2):
-    invisible on the rendered page, returned verbatim by the API.
-
-How it is shaped
-    ``ReviewState`` is the whole block — one per PR. It holds PR-level facts
-    (last reviewed commit, base branch, ID counter, file blob SHAs) plus a
-    list of ``StoredFinding`` (``models/stored_finding.py``), one per issue
-    ever reported on the PR.
-
-Trust
-    The block is parsed back from a PR comment that people with write access
-    can edit, so it is untrusted input. Both models forbid unknown fields and
-    enforce their invariants on load instead of trusting whatever JSON is
-    found.
-
-This module only defines the shape. ``orchestrator/memory.py`` renders the
-block and (from Step 6 Task 3) loads it.
+It rides in the bot's own PR comment (``orchestrator/memory.py``, design section
+6.2). People with write access can edit that comment, so it is untrusted input:
+the models forbid unknown fields and check their invariants on load.
 """
 
 from typing import Literal
@@ -48,10 +31,9 @@ class ReviewState(BaseModel):
     #: fails validation, so the loader falls back instead of misreading it.
     schema_version: Literal[1] = 1
 
-    # --- Where the last review stood (drives Step 8's diff choice) ------
+    # Where the last review stood; ``choose_diff`` compares these.
 
-    #: Head commit this state describes. The next incremental diff starts
-    #: here.
+    #: Head commit this state describes: where the next incremental diff starts.
     reviewed_sha: str | None = None
 
     #: Target branch at review time. A change means the PR was retargeted.
@@ -61,11 +43,9 @@ class ReviewState(BaseModel):
     #: branch was merged in, so an incremental diff is no longer safe.
     base_merge_sha: str | None = None
 
-    #: ``{filename: blob_sha}`` from the PR files API. Step 9 skips
-    #: re-checking findings in files whose blob is unchanged.
+    #: ``{filename: blob_sha}``. ``skip_unchanged`` skips findings in files whose
+    #: blob is the same.
     file_shas: dict[str, str] = Field(default_factory=dict)
-
-    # --- Findings -------------------------------------------------------
 
     #: Number of the next finding ID (``F{next_id:03d}``). Only ever grows,
     #: even when old findings are dropped from the block.

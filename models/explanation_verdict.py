@@ -1,7 +1,7 @@
-"""ExplanationVerdict — the judge's answer to a developer's explanation.
+"""ExplanationVerdict: the judge's answer to a developer's explanation.
 
-Also the schema passed to ``with_structured_output``, so the field
-``description``s are sent to the LLM as guidance.
+The schema passed to ``with_structured_output``, so its docstring and field
+``description``s are sent to the LLM.
 """
 
 from pydantic import BaseModel, ConfigDict, Field

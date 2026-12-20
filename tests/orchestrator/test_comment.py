@@ -170,7 +170,7 @@ def test_render_comment_collapses_long_file_lists() -> None:
     assert "<summary>Files checked (12)</summary>" in body
 
 
-# --- labels (Step 13) -------------------------------------------------------
+# --- labels -----------------------------------------------------------------
 
 
 def test_render_comment_marks_a_suggestion_with_the_critics_doubt() -> None:

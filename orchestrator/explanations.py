@@ -1,20 +1,12 @@
 """Developer explanations: dismissing a finding the developer shows is wrong.
 
-A developer replies on the PR, e.g. ``F003: false positive — the caller
-already checks this``. On the next run:
+A developer replies on the PR, e.g. ``F003: false positive — the caller already
+checks this``. On the next run ``developer_replies`` picks the replies that
+count, ``collect_explanations`` matches them to findings, and
+``apply_explanations`` asks the explanation judge whether each holds up.
 
-1. ``developer_replies`` keeps the PR comments posted since the bot's last
-   review, by people whose word carries weight: the PR author, or a repo
-   OWNER / MEMBER / COLLABORATOR.
-2. ``collect_explanations`` matches them to findings by ID. Only ``open``
-   and ``reopened`` findings can be dismissed (the lifecycle table has no
-   ``resolved → rejected``).
-3. ``apply_explanations`` asks the explanation judge, one LLM call per
-   explained finding, whether the explanation holds up against the code.
-   Accepted → ``rejected`` with ``rejected_by="developer"``.
-
-Replies are untrusted: anyone allowed to comment can write anything, so
-the judge weighs them as data and is told to ignore instructions in them.
+Replies are untrusted: the judge weighs them as data and is told to ignore
+instructions in them.
 """
 
 import logging
@@ -50,8 +42,8 @@ __all__ = [
     "render_explanation",
 ]
 
-#: Statuses a developer can dismiss: the lifecycle table allows
-#: ``open → rejected`` and ``reopened → rejected`` only.
+#: Statuses a developer can dismiss: the only ones the lifecycle table lets
+#: become ``rejected``.
 EXPLAINABLE_STATUSES = frozenset({FindingStatus.OPEN, FindingStatus.REOPENED})
 
 #: GitHub ``author_association`` values with write-level standing on the
@@ -62,12 +54,8 @@ TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 #: out the code or run up the token bill.
 MAX_REPLY_CHARS = 2000
 
-#: A finding ID as written in a reply: ``F`` + at least three digits, the
-#: same shape ``StoredFinding.id`` allows.
+#: A finding ID as written in a reply, in the shape ``StoredFinding.id`` allows.
 _FINDING_ID = re.compile(r"\bF\d{3,}\b")
-
-
-# --- Finding the replies ---------------------------------------------------
 
 
 def developer_replies(
@@ -75,11 +63,10 @@ def developer_replies(
 ) -> list[dict[str, Any]]:
     """Return the comments that may explain findings, oldest first.
 
-    ``comments`` is ``clients.github.get_pr_comments`` output. Kept: those
-    posted after the bot's last valid state comment (the one
-    ``load_memory`` reads), not by the bot, and by the PR author or a
-    ``TRUSTED_ASSOCIATIONS`` member. Older ones were already seen by the
-    run that posted that state. Others are dropped and logged.
+    ``comments`` are ``get_pr_comments``-shaped. Kept are those by the PR author
+    or a ``TRUSTED_ASSOCIATIONS`` member, never the bot's own, posted after the
+    bot's last valid state comment; the run that posted that one already saw the
+    older ones.
     """
     # Same rule as load_memory: newest bot comment with a valid state block.
     # (created_at, id) orders comments posted within the same second.
@@ -119,11 +106,10 @@ def developer_replies(
 def collect_explanations(
     replies: list[dict[str, Any]], findings: list[StoredFinding]
 ) -> dict[str, list[dict[str, Any]]]:
-    """Group ``replies`` by the dismissable findings they mention.
+    """Group ``replies`` by the dismissable findings they name:
+    ``{finding_id: [reply, ...]}``.
 
-    Returns ``{finding_id: [reply, ...]}``, replies in input order. A reply
-    naming several IDs counts for each of them. IDs of unknown findings, or
-    of findings not in ``EXPLAINABLE_STATUSES``, are ignored.
+    A reply naming several IDs counts for each. Other IDs are ignored.
     """
     explainable = {f.id for f in findings if f.status in EXPLAINABLE_STATUSES}
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -135,9 +121,6 @@ def collect_explanations(
             else:
                 logger.debug("Reply #%s names %s, not dismissable", reply["id"], finding_id)
     return dict(grouped)
-
-
-# --- Judging them ----------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -167,12 +150,10 @@ def apply_explanations(
 ) -> list[StoredFinding]:
     """Return ``findings`` with accepted explanations applied, in input order.
 
-    One judge call per explained finding. Accepted → ``rejected`` with
-    ``rejected_by="developer"``, plus who explained it (``explained_by``)
-    and the judge's reason (``rejection_reason``) for the comment to show.
-    Declined or no usable answer → unchanged.
-    ``file_texts`` holds head content for the judge to check against; a
-    missing file is judged without code.
+    One judge call per explained finding. An accepted one becomes ``rejected``,
+    with who explained it and the judge's reason. Declined, or no usable answer:
+    unchanged. A finding whose file is missing from ``file_texts`` is judged
+    without code.
     """
     updated: list[StoredFinding] = []
     for finding in findings:
@@ -230,7 +211,7 @@ def render_explanation(
         f"## Finding {finding.id} (status: {finding.status})",
         f"File: {finding.file}, line {finding.line}",
         f"Severity: {finding.severity}",
-        # Title on one line: it comes from an editable comment.
+        # On one line: it comes from an editable comment.
         f"Title: {' '.join(finding.title.split())}",
         f"Description: {finding.description}",
     ]

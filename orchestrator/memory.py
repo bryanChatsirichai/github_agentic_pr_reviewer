@@ -1,24 +1,15 @@
-"""Per-PR review memory, embedded in the bot's own PR comments.
+"""The bot's memory of one PR, and the rules for the findings stored in it.
 
-Every Actions run starts on a fresh runner, so the ``ReviewState`` rides
-inside each posted review comment as a hidden HTML comment (design section 6.2)::
+Every Actions run starts on a fresh runner, so the ``ReviewState`` rides inside
+each posted review comment as a hidden HTML comment (design section 6.2)::
 
     🤖 AI Review
     ...visible findings...
 
     <!-- ai-review-state:v1 {"schema_version":1,"next_id":2,"findings":[...]} -->
 
-GitHub hides the ``<!-- -->`` part on the rendered page, but the API returns
-the full comment text, so the next run can read the state back.
-
-- ``save_memory`` posts the review with the block appended; there is no other
-  write.
-- ``resolve_bot_login`` is the one place the bot login is decided, shared by
-  ``load_memory`` and the developer-explanation filter, so both agree on which
-  comment holds the state.
-
-The rules for stored findings are here too: the lifecycle table, IDs, snippets
-cut from the head file, and dropping repeats before IDs are handed out.
+In order: rendering, loading and saving that block, then the finding lifecycle,
+IDs, snippets, duplicates and filing new findings.
 """
 
 import logging
@@ -72,8 +63,6 @@ __all__ = [
 logger = logging.getLogger("pr-reviewer.memory")
 flow = logging.getLogger("pr-reviewer.flow")
 
-# --- Block format -------------------------------------------------------
-
 #: Opening of the hidden block. ``v1`` matches ``ReviewState.schema_version``.
 STATE_BLOCK_PREFIX = "<!-- ai-review-state:v1 "
 STATE_BLOCK_SUFFIX = " -->"
@@ -89,7 +78,6 @@ _DROPPABLE_STATUSES = (FindingStatus.CLOSED, FindingStatus.REJECTED)
 #: ``github-actions[bot]``; a GitHub App would post as ``<app-slug>[bot]``.
 DEFAULT_BOT_LOGIN = "github-actions[bot]"
 
-#: Environment variable that overrides ``DEFAULT_BOT_LOGIN``.
 BOT_LOGIN_ENV = "REVIEW_BOT_LOGIN"
 
 
@@ -97,28 +85,13 @@ class StateTooLargeError(ValueError):
     """The block exceeds the cap even with every droppable finding removed."""
 
 
-# --- Rendering ----------------------------------------------------------
-
-
 def render_state_block(state: ReviewState) -> str:
     """Render ``state`` as ``<!-- ai-review-state:v1 {json} -->``.
 
-    Escaping:
-        ``<`` and ``>`` are written as ``\\u003c`` / ``\\u003e``. That is still
-        valid JSON for the same text, and it means a snippet containing
-        ``-->`` cannot end the HTML comment early and spill the rest of the
-        JSON onto the page.
-
-    Size cap:
-        Over ``MAX_STATE_BLOCK_CHARS``, the oldest (lowest-ID) closed and
-        rejected findings are dropped one at a time until the block fits.
-        ``next_id`` is kept, so dropped IDs are never reused, and ``state``
-        itself is not modified.
-
-    Raises:
-        StateTooLargeError: the block still does not fit with every closed
-            and rejected finding dropped. Open findings are never dropped —
-            losing one would make the next run re-report it under a new ID.
+    Over ``MAX_STATE_BLOCK_CHARS``, the oldest closed and rejected findings are
+    left out until the block fits. ``next_id`` is kept, so their IDs are never
+    reused. Raises ``StateTooLargeError`` when that is not enough: other findings
+    are never dropped, because the next run would report them under a new ID.
     """
     findings = list(state.findings)
     droppable = _droppable_oldest_first(findings)
@@ -157,25 +130,21 @@ def _render(state: ReviewState) -> str:
 
 
 def _escape_json(payload: str) -> str:
-    """Escape ``<`` / ``>`` as JSON unicode escapes (see ``render_state_block``).
+    """Write ``<`` and ``>`` as ``\\u003c`` / ``\\u003e``, which decode to the same.
 
-    Safe on the whole document: ``<`` and ``>`` are not JSON syntax, so they
-    can only occur inside strings, where ``\\u003c`` decodes to the same text.
+    A snippet containing ``-->`` would otherwise end the HTML comment early and
+    spill the rest of the JSON onto the page. Safe on the whole document: JSON
+    syntax uses neither character, so they only occur inside strings.
     """
     return payload.replace("<", "\\u003c").replace(">", "\\u003e")
 
 
-# --- Loading -------------------------------------------------------------
-
-
 def parse_state_block(body: str) -> ReviewState | None:
-    """Return the state hidden in a comment ``body``, or ``None``.
+    """Return the state hidden in a comment ``body``, or None if it is unusable.
 
-    ``None`` covers every way a block can be unusable: missing, cut off
-    before ``-->``, not JSON, or failing ``ReviewState`` validation. The
-    block is looked up from the end, since it is appended after the visible
-    review. Its JSON holds no raw ``>``, so the first ``-->`` after the
-    prefix is the real end.
+    That is when the block is missing, cut off, or fails validation. Searched
+    from the end, since the block comes after the visible review. Its JSON holds
+    no raw ``>``, so the first ``-->`` after the prefix is the real end.
     """
     start = body.rfind(STATE_BLOCK_PREFIX)
     if start == -1:
@@ -187,7 +156,6 @@ def parse_state_block(body: str) -> ReviewState | None:
         return None
 
     try:
-        # Decodes the \\u003c / \\u003e escapes back to < and >.
         return ReviewState.model_validate_json(body[payload_start:end])
     except ValidationError:
         return None
@@ -195,7 +163,11 @@ def parse_state_block(body: str) -> ReviewState | None:
 
 def resolve_bot_login(bot_login: str | None = None) -> str:
     """The login whose comments carry state: ``bot_login``, else
-    ``$REVIEW_BOT_LOGIN``, else ``github-actions[bot]``."""
+    ``$REVIEW_BOT_LOGIN``, else ``github-actions[bot]``.
+
+    ``load_memory`` and the developer explanations both ask here, so they agree
+    on which comment is the last review.
+    """
     return bot_login or os.environ.get(BOT_LOGIN_ENV) or DEFAULT_BOT_LOGIN
 
 
@@ -208,20 +180,14 @@ def load_memory(
 ) -> ReviewState:
     """Return the latest valid review state for PR #``pr_number``.
 
-    Scans the PR's marked comments newest-first and returns the state from
-    the first one that is authored by the bot login and holds a valid
-    block. The login is ``bot_login``, else ``$REVIEW_BOT_LOGIN``, else
-    ``github-actions[bot]``.
+    Takes the newest comment by the bot login (``resolve_bot_login``) that holds
+    a valid block, or an empty state, which means a full review:
 
-    Fallbacks:
-        - Other users' comments are skipped, even with a valid block —
-          anyone can paste the marker and a block.
-        - A bot comment with a missing or corrupt block is skipped, so an
-          older valid state is used and IDs don't restart at ``F001``.
-        - Nothing usable → ``ReviewState()``, i.e. a full review.
+    - Other users' comments don't count: anyone can paste a block.
+    - A corrupt block falls back to an older one, so IDs don't restart at
+      ``F001``.
 
-    The result passed validation but came from an editable comment, so
-    callers still treat it as untrusted data.
+    The comment can be edited, so callers still treat the result as untrusted.
     """
     login = resolve_bot_login(bot_login)
     comments = github.get_existing_review_comments(
@@ -232,7 +198,6 @@ def load_memory(
     )
 
     for comment in newest_first:
-        # Skip comments not authored by the bot login.
         if comment["author"] != login:
             continue
         state = parse_state_block(comment["body"])
@@ -251,9 +216,6 @@ def load_memory(
     return ReviewState()
 
 
-# --- Saving --------------------------------------------------------------
-
-
 def save_memory(
     pr_number: int,
     body: str,
@@ -264,13 +226,9 @@ def save_memory(
 ) -> int:
     """Post the review ``body`` with ``state`` appended; return the comment id.
 
-    There is no separate write: the posted comment *is* the save, so the
-    stored state can never disagree with what the developer saw, and a
-    failed post saves nothing. The block is rendered before posting, so a
-    ``StateTooLargeError`` means nothing was posted.
-
-    Raises:
-        StateTooLargeError: see ``render_state_block``.
+    Posting is saving: there is no other write, so the stored state always
+    matches what the developer saw, and a failed post saves nothing. Raises
+    ``StateTooLargeError`` (``render_state_block``) before anything is posted.
     """
     block = render_state_block(state)
     comment_id = github.post_review_comment(
@@ -297,11 +255,7 @@ def _status_counts(findings: list[StoredFinding]) -> str:
     return " ".join(f"{s.value}={counts[s]}" for s in FindingStatus if counts[s])
 
 
-# --- Finding lifecycle (design section 6.3) ------------------------------
-
-#: Every legal status move; anything else raises. ``rejected`` and
-#: ``closed`` are terminal. ``new`` only ever leaves for ``open`` — that
-#: move happens when a fresh reviewer finding is filed into the state.
+#: Every legal status move (design section 6.3); anything else raises.
 ALLOWED_TRANSITIONS: dict[FindingStatus, frozenset[FindingStatus]] = {
     FindingStatus.NEW: frozenset({FindingStatus.OPEN}),
     FindingStatus.OPEN: frozenset({FindingStatus.RESOLVED, FindingStatus.REJECTED}),
@@ -320,8 +274,8 @@ class IllegalTransitionError(ValueError):
 def check_transition(src: FindingStatus, dst: FindingStatus) -> None:
     """Raise ``IllegalTransitionError`` unless ``src → dst`` is allowed.
 
-    A move to the same status is illegal too: a "still open" re-check
-    verdict means *don't call this*, not "move open → open".
+    A move to the same status is illegal too: a finding that is still open is
+    not moved at all.
     """
     if dst not in ALLOWED_TRANSITIONS[src]:
         raise IllegalTransitionError(f"illegal finding transition {src} → {dst}")
@@ -335,31 +289,21 @@ def transition(
 ) -> StoredFinding:
     """Return a copy of ``finding`` moved to status ``to``.
 
-    ``rejected_by`` must be given exactly when ``to`` is ``rejected``. The
-    copy is re-validated (``model_copy`` would skip that), so breaking the
-    rule raises ``ValidationError``.
-
-    Raises:
-        IllegalTransitionError: ``finding.status → to`` is not allowed.
-        pydantic.ValidationError: ``rejected_by`` given or missing wrongly.
+    Raises ``IllegalTransitionError`` when that move is not allowed, and
+    ``ValidationError`` unless ``rejected_by`` is given exactly when ``to`` is
+    ``rejected``: ``model_copy`` would skip that check, so the copy is validated.
     """
     check_transition(finding.status, to)
     fields = finding.model_dump() | {"status": to, "rejected_by": rejected_by}
     return StoredFinding.model_validate(fields)
 
 
-# --- Finding IDs ---------------------------------------------------------
-
-
 def allocate_ids(state: ReviewState, count: int) -> tuple[list[str], ReviewState]:
     """Hand out ``count`` new finding IDs, continuing from ``state.next_id``.
 
-    Returns the IDs and a copy of ``state`` with ``next_id`` moved past them
-    (``state`` itself is not modified). The counter only grows, so an ID is
-    never reused — not even one whose finding was trimmed from the block.
-
-    The reviewer LLM numbers its findings ``F001``… on every run; those
-    numbers are thrown away and replaced with IDs from here.
+    Returns the IDs and a copy of ``state`` with ``next_id`` moved past them.
+    The counter only grows, so an ID is never reused, not even one whose finding
+    was dropped from the block.
     """
     if count < 0:
         raise ValueError(f"count must be >= 0, got {count}")
@@ -368,8 +312,6 @@ def allocate_ids(state: ReviewState, count: int) -> tuple[list[str], ReviewState
     ids = [format_finding_id(n) for n in range(first, first + count)]
     return ids, state.model_copy(update={"next_id": first + count})
 
-
-# --- Snippets ------------------------------------------------------------
 
 #: Lines kept above and below the finding's line: 7 lines in all.
 SNIPPET_CONTEXT_LINES = 3
@@ -380,16 +322,9 @@ def cut_snippet(
 ) -> str:
     """Return lines ``line - context`` … ``line + context`` of ``file_text``.
 
-    ``line`` is 1-based, as on ``Finding``. The window is clamped at both
-    ends of the file, and a ``line`` past the end gives ``""`` (the LLM
-    pointed at a line that does not exist). Line endings are normalised to
-    ``\n`` so a CRLF checkout compares equal to an LF one in Step 9.
-
-    The snippet comes from the real head file, never from the LLM, which
-    tends to paraphrase or re-indent code it quotes.
-
-    Raises:
-        ValueError: ``line`` is below 1 or ``context`` is negative.
+    ``line`` is 1-based. Clamped at both ends of the file; a ``line`` past the
+    end gives ``""``. Lines are joined with a plain newline, so a CRLF file
+    compares equal to an LF one when ``locate_line`` looks for the snippet.
     """
     if line < 1:
         raise ValueError(f"line numbers start at 1, got {line}")
@@ -404,16 +339,12 @@ def cut_snippet(
     return "\n".join(lines[start : line + context])
 
 
-# --- Dropping duplicates -------------------------------------------------
-
-#: How far a repeat may drift from the stored line and still match on a
-#: merely similar title.
+#: How many lines away a repeat with a merely similar title may be.
 DUPLICATE_LINE_WINDOW = 3
 
-#: ``difflib`` ratio two normalised titles need to count as similar. A
-#: starting guess: "Input validation missing" vs "Missing input
-#: validation" scores 0.67, so it is not far above real rewordings — tune it
-#: against real reviewer output.
+#: ``difflib`` ratio two normalised titles need to count as similar. A guess,
+#: to tune against real reviewer output: "Input validation missing" vs
+#: "Missing input validation" scores 0.67.
 DUPLICATE_TITLE_SIMILARITY = 0.6
 
 
@@ -422,21 +353,14 @@ def drop_duplicates(
 ) -> list[Finding]:
     """Return ``findings`` without the issues that were already reported.
 
-    A finding is a duplicate when it is in the same file as an earlier one
-    and either the normalised titles are equal, or it is within
-    ``DUPLICATE_LINE_WINDOW`` lines and the titles are similar
-    (``DUPLICATE_TITLE_SIMILARITY``). "Earlier" means a stored finding in a
-    ``KNOWN_ISSUE_STATUSES`` status, or a finding kept earlier in this same
-    batch — the reviewer sometimes reports one issue twice.
+    A finding repeats an earlier one in the same file when the normalised titles
+    are equal, or similar and within ``DUPLICATE_LINE_WINDOW`` lines. Earlier
+    means stored with a ``KNOWN_ISSUE_STATUSES`` status, or kept before it in
+    this batch, since the reviewer sometimes reports one issue twice.
 
-    Snippets are not compared: they are cut around whatever line the LLM
-    names, so a 2-line drift breaks an exact match. Nearby lines alone are
-    not enough either — two different bugs on adjacent lines must both be
-    kept, since hiding a real finding is worse than showing a duplicate.
-    A heavy rewording at a moved line still gets through.
-
-    Dropped findings are logged with the ID they matched; stored findings
-    are not changed (re-checking them is Step 9).
+    Snippets are not compared: they are cut around the line the LLM names, so a
+    small drift breaks the match. Nearby lines alone are not enough: hiding a
+    real bug on the next line is worse than showing a duplicate.
     """
     earlier = [
         (f.file, f.line, _normalise_title(f.title), f.id)
@@ -485,9 +409,6 @@ def _normalise_title(title: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", title.lower()).split())
 
 
-# --- Filing new findings ---------------------------------------------------
-
-
 def file_new_findings(
     state: ReviewState,
     findings: list[Finding],
@@ -495,21 +416,14 @@ def file_new_findings(
 ) -> tuple[list[StoredFinding], ReviewState]:
     """File fresh reviewer ``findings`` into ``state``.
 
-    Each finding gets the next free ID (the LLM's own ``F001``… is thrown
-    away), moves ``new → open``, and gets its ``snippet`` cut from
-    ``file_texts[finding.file]`` — the head file, fetched once per file by
-    the caller. Returns the stored findings, in the same order as
-    ``findings``, and a copy of ``state`` with them appended (``state``
-    itself is not modified).
+    Each gets the next free ID instead of the LLM's own, status ``open``, and a
+    snippet cut from ``file_texts[finding.file]``: the head file, because the LLM
+    paraphrases and re-indents code it quotes. Returns the stored findings, in
+    the order of ``findings``, and a copy of ``state`` with them appended.
 
-    Untrusted LLM fields are coerced rather than failing the whole review:
-
-    - a line below 1 is stored as 1;
-    - a description over ``MAX_DESCRIPTION_CHARS`` is cut, ending in ``…``
-      (the visible comment still shows it in full);
-    - a file with no text (``None`` or missing — deleted, made up, binary
-      or too large) gets an empty snippet, logged as a warning, since
-      Step 9 cannot re-check it.
+    Bad LLM fields are corrected rather than failing the review: a line below 1
+    becomes 1, and a long description is cut. A file without text (None or
+    missing) gives an empty snippet, so a later re-check can't locate the code.
     """
     ids, state = allocate_ids(state, len(findings))
     stored: list[StoredFinding] = []

@@ -1,13 +1,7 @@
-"""Finding - the contract every later step (memory, re-check, judge) builds on.
+"""Finding: one issue as the reviewer LLM reports it.
 
-A ``Finding`` is one reviewer-reported issue in a PR. Its ``status`` moves it
-through the lifecycle of design section 6.3 (``new -> open -> resolved/rejected/
-reopened -> verified -> closed``); ``orchestrator/memory.py`` (Step 6) persists
-that lifecycle and moves findings across commits.
-
-Field ``description``s below are not just documentation: they flow into the
-JSON schema that ``with_structured_output`` sends to the reviewer LLM, so they
-double as prompt guidance for producing well-formed findings.
+Part of the schema passed to ``with_structured_output``, so the docstrings and
+field ``description``s of these classes are sent to the LLM.
 """
 
 from enum import StrEnum

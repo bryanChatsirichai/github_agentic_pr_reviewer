@@ -1,12 +1,8 @@
-"""RecheckVerdict — the re-check LLM's answer about one previous finding.
+"""RecheckVerdict: the re-check LLM's answer about one previous finding.
 
-Also the schema passed to ``with_structured_output``, so the field
-``description``s are sent to the LLM as guidance.
-
-The LLM answers a yes/no question — is the defect still in the code? — not
-a status. The status move follows from that answer plus the finding's
-current status (Step 9 Task 3), so the LLM cannot ask for a move the
-lifecycle table forbids (e.g. ``open → reopened``).
+The schema passed to ``with_structured_output``, so its docstring and field
+``description``s are sent to the LLM. It asks a yes/no question, not for a
+status, so the LLM cannot ask for a move the lifecycle table forbids.
 """
 
 from pydantic import BaseModel, ConfigDict, Field
