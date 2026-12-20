@@ -1,6 +1,6 @@
 # Architecture after Step 12: a critic checks the findings
 
-> **Status (2026-12-19):** built. The critic ran on a real PR (#21), where it confirmed a real bug. The loop ran on test PR #26, where the critic was told to be uncertain. It has not yet rejected a finding on a real PR. The examples below are made up.
+> **Status (2026-12-20):** built. With a real model, the critic has confirmed (PR #21), rejected and been uncertain about findings (test PR #27), and the loop has settled one (test PR #26). The examples below are made up.
 
 > **Since Step 13** the critic only gives its answers. [The judge](../step-13/step-13-architecture.md) decides how a finding is shown and sets the overall rating.
 

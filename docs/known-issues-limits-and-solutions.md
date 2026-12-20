@@ -7,8 +7,8 @@ Problems found while testing the reviewer, and what could fix them. Smaller acce
 | 1 | [Inline comments land on the wrong line](#1-inline-comments-land-on-the-wrong-line) | Major | Fixed |
 | 2 | [Hidden memory has a size limit](#2-hidden-memory-has-a-size-limit) | Minor (rare) | Accepted |
 | 3 | [Long descriptions are cut off in inline comments](#3-long-descriptions-are-cut-off-in-inline-comments) | Minor | Mitigated |
-| 4 | [A finding stays open when the fix is in another file](#4-a-finding-stays-open-when-the-fix-is-in-another-file) | Major | **Open** |
-| 5 | [A secret in the code is copied into the bot's comment](#5-a-secret-in-the-code-is-copied-into-the-bots-comment) | Minor | **Open** |
+| 4 | [A finding stays open when the fix is in another file](#4-a-finding-stays-open-when-the-fix-is-in-another-file) | Major | Accepted |
+| 5 | [A secret in the code is copied into the bot's comment](#5-a-secret-in-the-code-is-copied-into-the-bots-comment) | Minor | Accepted |
 
 The numbers are fixed, because code comments refer to them.
 
@@ -61,13 +61,15 @@ To remove the cut entirely, build new inline comments from the full description.
 
 ## 4. A finding stays open when the fix is in another file
 
+**Accepted (2026-12-20).** The fix normally belongs in the file the finding is on, and a reply in the thread covers the other cases.
+
 **What happens.** The reviewer reports a cross-file bug on the changed line that causes it, for example in `discount.py`, and names the file that breaks, `total.py`. If the developer fixes `total.py`, the finding stays open and keeps counting towards the overall rating.
 
 **Why.** `skip_unchanged` in `orchestrator/recheck.py` re-checks a finding only when its own file changed. `discount.py` did not. Reproduced offline on 2026-12-19; not seen on a real PR yet.
 
 **Workaround.** Reply in the finding's thread and say where it was fixed. If the explanation is accepted, the finding shows as dismissed, not as fixed.
 
-**Possible fixes.** Either way, the re-check also has to see the other file. Today it sees only the finding's own file.
+**Possible fixes, if it becomes a problem.** Either way, the re-check also has to see the other file. Today it sees only the finding's own file.
 
 | Fix | Downside |
 |---|---|
@@ -78,8 +80,10 @@ To remove the cut entirely, build new inline comments from the full description.
 
 ## 5. A secret in the code is copied into the bot's comment
 
+**Accepted (2026-12-20).** The secret is already in the PR's commits, so it has to be replaced either way.
+
 **What happens.** The bot saves the reported line and up to 3 lines on each side in its hidden memory. When a finding points at a hard-coded key, the key is saved too. GitHub hides the block on the page, but anyone who can read the PR can read it. The prompt tells the reviewer not to repeat a secret's value, but our code copies these lines, not the AI. Reproduced offline on 2026-12-19.
 
 **Impact.** Small: the secret was already in the PR, and has to be replaced either way. But the copy stays after the code is cleaned up.
 
-**Possible fix.** Mask values that look like keys before saving. The re-check searches for the saved lines in the new code, so it must still find them after masking.
+**Possible fix, if it becomes a problem.** Mask values that look like keys before saving. The re-check searches for the saved lines in the new code, so it must still find them after masking.
