@@ -86,7 +86,7 @@ class StoredFinding(BaseModel):
     #: Stable ID (``F001``, ``F002``, …) that survives across commits.
     id: str = Field(pattern=_ID_PATTERN)
 
-    #: Lifecycle state (design section 11). Never ``new`` — that status is
+    #: Lifecycle state (design section 6.3). Never ``new`` — that status is
     #: transient and becomes ``open`` once the finding is filed into memory.
     status: FindingStatus
 

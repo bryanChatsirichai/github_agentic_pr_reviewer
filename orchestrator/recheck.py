@@ -1,4 +1,4 @@
-"""Re-check of previous findings against the new code (design section 11).
+"""Re-check of previous findings against the new code (design section 8.2).
 
 Each run, every previous finding that is still in play goes through these
 stages, cheapest first:
