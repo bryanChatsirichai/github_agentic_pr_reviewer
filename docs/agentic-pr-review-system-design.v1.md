@@ -1,7 +1,7 @@
 # Agentic PR Review System — Architecture
 
 > **Status:** Living document. Describes the code through roadmap Step 14.
-> **Last updated:** 2026-12-19
+> **Last updated:** 2026-12-20
 > **Related:** [`implementation-roadmap.md`](implementation-roadmap.md) (build steps and how each was checked) · [`known-issues-limits-and-solutions.md`](known-issues-limits-and-solutions.md) · [`framework-decision.md`](framework-decision.md) · [`llm-providers.md`](llm-providers.md) · [`multi-repo-integration.md`](multi-repo-integration.md) · [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md) (how the reviewer looks up code) · [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md) (how the critic checks findings) · [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md) (how findings are labelled)
 > **Legend:** ✅ built · 🚧 built, live verification pending · 📋 planned.
 >
@@ -86,9 +86,9 @@ flowchart LR
 | | 9b | Inline review threads, thread replies as explanations | ✅ threads are resolved by hand (section 11.2) |
 | E Agentic structure | 10 | LangGraph graph skeleton: the same review run as 9 nodes (section 11.3) | ✅ |
 | | 11 | The logic reviewer can look up code outside the diff (section 11.4) | ✅ |
-| | 12 | A critic checks every new finding; uncertain ones go back to the reviewer once (section 11.5) | 🚧 |
-| | 13 | A judge (plain code) labels each finding and rates the PR (section 11.5) | 🚧 |
-| | 14 | The reviewer also checks security (section 11.1) | 🚧 |
+| | 12 | A critic checks every new finding; uncertain ones go back to the reviewer once (section 11.5) | ✅ |
+| | 13 | A judge (plain code) labels each finding and rates the PR (section 11.5) | ✅ |
+| | 14 | The reviewer also checks security (section 11.1) | ✅ |
 
 How each step was checked, and what is left: [`implementation-roadmap.md`](implementation-roadmap.md).
 
@@ -942,7 +942,7 @@ One reviewer checks logic and security, both from `logic-reviewer.md`. Why not s
 | Area | Focus | Status |
 |---|---|---|
 | Logic | conditions, off-by-one, edge cases, error handling at trust boundaries, ordering, wrong assumptions, resource lifecycle | ✅ |
-| Security | injection (including XSS), access control, exposed secrets and data | 🚧 found all three planted security bugs on test PR #26 |
+| Security | injection (including XSS), access control, exposed secrets and data | ✅ |
 | Performance | expensive queries, N+1, unnecessary calls, memory, caching | 📋 after the prototype |
 
 Known vulnerabilities in dependencies are not covered: the reviewer reads the repo's code and cannot look them up. Style and test coverage are left out on purpose.

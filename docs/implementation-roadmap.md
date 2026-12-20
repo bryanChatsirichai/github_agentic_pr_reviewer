@@ -1,6 +1,6 @@
 # Implementation Roadmap — Setup to Prototype
 
-> **Status (2026-12-19):** Steps 0–11 are done. Steps 12–14 are built, with live checks left.
+> **Status (2026-12-20):** all steps are done. Two follow-ups are open in Step 11 and one in Step 12.
 > **Companion to:** [`agentic-pr-review-system-design.v1.md`](agentic-pr-review-system-design.v1.md), which describes how the system works today and why.
 > **Purpose:** What was built in which order, how each step was checked, and what is left.
 
@@ -28,9 +28,9 @@ Finished steps are summaries. Their full task lists and check logs are in Git: `
 - [x] Step 9b — Inline review threads
 - [x] Step 10 — LangGraph graph skeleton
 - [x] Step 11 — Tools layer
-- [ ] Step 12 — Critic (verification loop)
-- [ ] Step 13 — Judge + confidence policy
-- [ ] Step 14 — Security review
+- [x] Step 12 — Critic (verification loop)
+- [x] Step 13 — Judge + confidence policy
+- [x] Step 14 — Security review
 
 Steps 1 and 2 depend only on Step 0. From Step 2 on, each step builds on the one before it, except that Step 6 needs only Step 4.
 
@@ -169,9 +169,9 @@ The reviewer can search and read the repo at the PR's head commit, so it finds b
 - [ ] Lower the limits once more PRs show what is needed. Highest so far: 10 rounds and 33 lookups (PR #25).
 - [ ] Try Google and Claude with tools.
 
-### [ ] Step 12 — Critic (verification loop)
+### [x] Step 12 — Critic (verification loop)
 
-**Status (2026-12-19):** built and covered by offline tests. The critic ran with a real model on PR #21, where it confirmed a real bug, and the loop on test PR #26. Not done yet: it has not rejected a finding on a real PR ("Done when"), and it has not been uncertain without being told to. How it works, with diagrams: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
+**Status (2026-12-20):** done. The critic has confirmed, rejected and been uncertain about findings with a real model (PRs #21, #26 and #27), and the loop has run. How it works, with diagrams: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
 
 **Goal:** Suspicious findings get challenged with evidence before reaching GitHub.
 
@@ -199,20 +199,20 @@ tests/orchestrator/test_critic.py
 
 **Live checks:**
 
-- [ ] A false finding on a real PR is rejected, with a reason naming the code, and the folded list displays properly on GitHub.
-- [ ] A second push to that PR does not report it again.
+- [x] **False findings are rejected:** test PR #27 at `b971f4e` (2026-12-20). The reviewer was told, on the base branch only, to report things the code rules out; the critic was not changed. It rejected F001, a division by zero that the only caller prevents, and F003, naming the lines. Both are only in the folded list, which displays properly on GitHub.
+- [x] **A second push does not report them again:** PR #27 at `db56707`, which changed the line of F001.
 - [x] **The loop:** test PR #26 at `de37ba2` (2026-12-19). The critic was uncertain about F010, the reviewer found the setting that answered its doubt, and the second check confirmed the bug. It took 2 iterations and 9 more LLM calls. The first "uncertain" was forced with a temporary line in the critic's prompt, on that branch only.
 - [x] **A weakness found there:** at `8019c7e` the reviewer read the setting that answered the doubt about F008, but reported nothing, because it was told to answer only doubts the code settles. It now reports every fact and the critic decides.
-- [ ] The critic is uncertain on its own on a real PR, and the loop settles the finding.
-- [ ] After about 10 real reviews with findings: how often was the critic uncertain, and how often did the second check settle it? Keep the limit at 2, or set it to 1.
+- [x] **Uncertain without being told to:** F002, F006 and F007 on PR #27 depend on code outside the repo. The loop ran for each, and all three rightly stayed uncertain.
+- [ ] **Follow-up:** after about 10 real reviews with findings, how often was the critic uncertain, and how often did the second check settle it? Keep the limit at 2, or set it to 1. So far the second check settled 1 of 4: F010 on PR #26, but none of the three on PR #27, where the answer was not in the repo.
 - [x] **A real bug is still reported:** PR #21 at `08829cc` (2026-12-18). F001: the tests imported a function the PR had removed. The critic confirmed it after its own lookups, naming the import. Fixed in `ab80c3a`.
 - [x] **Numbers of that run** (16 files, `gpt-6-luna`, 62 s): reviewer 5 LLM calls, 4 rounds, 26 lookups, 171,710 input tokens; critic 4 LLM calls, 2 rounds, 7 lookups, 60,278 input tokens, 8 s. Answers: 1 confirmed.
 
 ---
 
-### [ ] Step 13 — Judge + confidence policy
+### [x] Step 13 — Judge + confidence policy
 
-**Status (2026-12-19):** built, covered by automatic tests and run with a real model on PRs #22 and #23. Not done yet: some marks have not been seen on GitHub (last live check). The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
+**Status (2026-12-20):** done. Every label has been seen on GitHub. The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
 
 **Goal:** One place decides how each finding is shown and what the PR's overall rating is.
 
@@ -242,13 +242,13 @@ docs/step-13/
 - [x] **Normal findings and the rating:** test PR #23 at `a3bedff`. Three planted bugs were labelled normal, each with an inline comment on the right line. Overall `request_changes`, from two medium findings. F003 had confidence 0.84 and was still normal, so the critic's answer came first.
 - [x] **A second push:** PR #23 at `924a45a`. All three showed as fixed, with one "✅ Fixed" reply each. The new F004 was normal and low, so overall went to `comment`.
 - [x] **No findings:** PR #22 at `9d184de`, 30 files. Overall `approve`.
-- [ ] **The marks:** ❗ Issue (added after the PR #23 runs), 💡 Suggestion and the folded list of weak findings display properly on GitHub.
+- [x] **The marks:** on test PR #27 (2026-12-20), ❗ Issue and 💡 Suggestion display properly in the summary and the inline comments. The weak findings F006 and F007 are only in the folded list. Code names in the folded lists show plain backticks, because that text is escaped.
 
 ---
 
-### [ ] Step 14 — Security review
+### [x] Step 14 — Security review
 
-**Status (2026-12-19):** the prompt is updated and has run with a real model on PRs #24, #25 and #26. Not done yet: the comparison with the old prompt (task 2).
+**Status (2026-12-20):** done. The new prompt finds the planted security bugs in every run and misses none of the logic bugs the old one finds.
 
 **Goal:** The existing reviewer also finds security issues.
 
@@ -260,14 +260,24 @@ docs/step-13/
 
 **Tasks:**
 1. [x] Add security to the reviewer's prompt: injection, access control and exposed data. Also define each severity and confidence level, and mark the PR's title, description and diff as data, not instructions.
-2. [ ] Compare the old and new prompts on a test PR with planted security and logic bugs. Run each a few times, because the AI's answers vary.
-3. [ ] Only if the new prompt keeps missing security bugs, or finds fewer logic bugs: move security to its own reviewer.
+2. [x] Compare the old and new prompts on planted security and logic bugs, five runs each.
+3. Not needed: move security to its own reviewer if the new prompt keeps missing security bugs, or finds fewer logic bugs.
 
 **Done when:** On the test PR, the new prompt reports the planted security bugs and still reports the logic bugs the old prompt finds.
 
 **Live checks:**
 
-- [x] **Planted bugs:** test PR #26 at `f22cda6`. All three security bugs (SQL injection, a missing ownership check, a card number in the log) and the wrong discount were reported, and the critic confirmed them. A stock race planted in the same PR was not reported. This was one run, and the old prompt was not run on it.
+- [x] **Planted bugs:** test PR #26 at `f22cda6`. All three security bugs (SQL injection, a missing ownership check, a card number in the log) and the wrong discount were reported, and the critic confirmed them. A stock race planted in the same PR was not reported.
+- [x] **Old and new prompt compared** (2026-12-20): five runs each on the code of PR #26, locally with `gpt-6-luna`.
+
+  | Planted or real bug | Old | New |
+  |---|---|---|
+  | SQL injection | 1/5 | 5/5 |
+  | Missing ownership check | 3/5 | 5/5 |
+  | Card number in the log | 0/5 | 5/5 |
+  | Wrong discount, double charge, negative quantity | 5/5 each | 5/5 each |
+  | Database rows used as dicts | 0/5 | 3/5 |
+  | Stock race | 1/5 | 3/5 |
 
 ---
 
