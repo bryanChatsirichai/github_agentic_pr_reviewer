@@ -6,9 +6,9 @@ def price_line(orders: list[dict]) -> str:
     paid = [order["total"] for order in orders if order["status"] == "paid"]
     if not paid:
         return "No paid orders today"
-    return f"{len(paid)} paid orders, {_average(paid):.2f} on average"
+    return f"{len(paid)} paid orders, {_average(paid)} on average"
 
 
 def _average(prices: list[float]) -> float:
     """Average of a non-empty list. Only ``price_line`` calls this."""
-    return sum(prices) / len(prices)
+    return round(sum(prices) / len(prices), 2)
