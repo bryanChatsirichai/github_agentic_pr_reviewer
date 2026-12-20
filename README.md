@@ -58,11 +58,10 @@ Requires [uv](https://docs.astral.sh/uv/). Fill in `.env` with `GITHUB_TOKEN` (e
 cp .env.example .env
 uv sync
 uv run pytest
-uv run python -m orchestrator.main --pr 123 --event opened       # full review
-uv run python -m orchestrator.main --pr 123 --event synchronize  # incremental review
-uv run python -m orchestrator.main                               # connectivity check only (--pr 0 --event push)
+uv run python -m orchestrator.main --pr 123  # review PR 123 and post the result on it
+uv run python -m orchestrator.main           # connectivity check only (--pr 0)
 ```
 
-`--event` takes `opened`, `synchronize`, `reopened` or `push`. Invalid arguments exit with code 2.
+The first review covers the whole PR. Later ones cover only the new commits, when [that is safe](docs/agentic-pr-review-system-design.v1.md#81-diff-selection-orchestratordiffpy). The workflows also pass `--event`, which is only logged.
 
 The [graph picture](docs/review-graph.png) shows every node, which ones may call an AI agent, and where the reviewed repo is downloaded and deleted. To redraw it after changing nodes or edges, update the notes in `graph/draw_graph.py` and run `uv run python -m graph.draw_graph`. It writes `docs/review-graph.mmd` and `.png`. The PNG step sends the diagram text to [mermaid.ink](https://mermaid.ink).

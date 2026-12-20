@@ -1,8 +1,5 @@
-"""Reviewer factory — binds a prompt file to a chat model.
-
-``build_reviewer(name)`` turns a prompt file in
-``agents/reviewer_agents/prompts/`` into a runnable reviewer, optionally
-with tools to look up code outside the diff.
+"""The reviewer agent: a prompt file bound to a chat model, optionally with
+tools to look up code outside the diff.
 """
 
 import logging
@@ -54,9 +51,6 @@ class Reviewer:
         lookups never cost a review that would work without them.
         """
         user_message = render_pr_context(context)
-        # DEBUG preview of what we actually send: length + head. The tail is
-        # just more diff, so truncating keeps the log useful without dumping
-        # the full multi-file diff into it.
         logger.debug(
             "Sending reviewer prompt (%d chars):\n%s…",
             len(user_message),
@@ -79,23 +73,20 @@ class Reviewer:
     def _review_with_lookups(self, messages: list[BaseMessage]) -> ReviewResult:
         """Look up code, then return the review.
 
-        Two stages, because a structured call leaves the model no way to ask
-        for a lookup. The second is skipped when the model already replied
-        with a complete review.
+        Two stages, because a structured call leaves the model no way to ask for a
+        lookup. The second is skipped when the model already replied with a
+        complete review.
         """
         conversation, reply = look_up_code(self.llm, messages, self.tools, self.name)
         result = parse_complete_review(reply.content) if reply else None
         return result or self._ask_for_review(conversation)
 
     def _ask_for_review(self, messages: list[BaseMessage]) -> ReviewResult:
-        """Ask for the review as a ``ReviewResult``.
+        """Ask for the review as a ``ReviewResult``, a schema the provider enforces.
 
-        The schema is enforced by the provider via ``with_structured_output``
-        (json_schema for OpenAI/Google, a forced tool call for Anthropic).
-        When that yields nothing usable, the raw reply goes through
-        ``parse_review``'s text repair. If both fail, retries once with the
-        error fed back; a second failure raises ``FindingParseError`` — a
-        fatal review error, reported to the user as a failed run.
+        An unusable reply first goes through ``parse_review``'s text repair, then is
+        retried once with the error fed back. A second failure raises
+        ``FindingParseError``, which fails the run.
         """
         result, error = self._invoke(messages)
         if result is not None:
@@ -143,7 +134,7 @@ class Reviewer:
 
 
 def build_reviewer(name: str, tools: Sequence[BaseTool] = ()) -> Reviewer:
-    """Build a reviewer from ``agents/reviewer_agents/prompts/<name>.md`` + ``get_llm()``.
+    """Build a reviewer from ``prompts/<name>.md`` + ``get_llm()``.
 
     Raises FileNotFoundError if no prompt file exists for ``name``.
     """
@@ -159,15 +150,11 @@ def build_reviewer(name: str, tools: Sequence[BaseTool] = ()) -> Reviewer:
 def render_pr_context(context: PRContext) -> str:
     """Render a PRContext into the reviewer's user message.
 
-    Plain text on purpose: the only JSON in the exchange is the findings
-    object the model must reply with, so parsing never has to distinguish
-    output JSON from prompt text.
+    Plain text on purpose: the only JSON in the exchange is the reply.
     """
     lines = [
         f"# PR #{context.pr_number}: {context.title}",
         f"Author: {context.author}",
-        # Base → head with short SHAs: the agent needs branch/commit context
-        # to reference them in its verdict.
         f"Base: {context.base_branch} @ {context.base_sha[:10]}",
         f"Head: {context.head_branch} @ {context.head_sha[:10]}",
         f"Changed files ({len(context.summary.file_list)}): "
@@ -197,27 +184,23 @@ _HUNK_NEW_START = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 def number_diff_lines(diff: str) -> str:
     """Prefix each hunk line of ``diff`` with its line number in the new file.
 
-    The reviewer must report new-file line numbers. Left to count them from
-    the ``@@`` headers, the LLM drifts a line or more per hunk (known
-    issue 1), so the number is written out for it to copy::
+    Left to count from the ``@@`` headers, the LLM drifts a line or more per
+    hunk (known issue 1), so the number is written out for it to copy::
 
         @@ -1,3 +1,3 @@
             1  context
               -removed
             2 +added
 
-    Only lines inside a hunk are numbered, so file headers such as
-    ``+++ b/x.py`` are left alone even though they start with ``+``.
-    Removed lines and ``\\ No newline at end of file`` get no number: they
-    are not in the new file. Applied only when rendering the prompt;
+    Removed lines, file headers and ``\\ No newline at end of file`` get no
+    number: they are not lines of the new file. Only for the prompt:
     ``PRContext.diff`` stays raw, since the re-check parses it.
     """
     numbered: list[str] = []
     new_line = 0
     in_hunk = False
-    # Not splitlines(): it also breaks at U+2028, form feed and other
-    # characters that are legal inside a source line, which would shift every
-    # later number. Diff lines, like GitHub's line numbers, end at "\n" only.
+    # Not splitlines(): it also breaks at U+2028 and form feed, which are legal
+    # inside a source line, and would shift every later number.
     for line in diff.removesuffix("\n").split("\n"):
         header = _HUNK_NEW_START.match(line)
         if header:

@@ -31,8 +31,7 @@ jobs:
       # `secrets.GITHUB_TOKEN` is provisioned automatically by Actions.
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
-      # Step 4: LLM access, one repo *secret* and two repo *variables*. All
-      # three are required: if one is missing, the run logs an error and
+      # One repo *secret* and two repo *variables*. Without all three, the run
       # exits 1 (see docs/llm-providers.md).
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
       LLM_MODEL: ${{ vars.LLM_MODEL }}

@@ -1,69 +1,23 @@
 """One review run as a LangGraph graph: one node per stage, in a fixed order.
 
-This module wires the graph (nodes, edges, the noop branch, the critic's loop).
-The data passed between nodes is ``ReviewGraphState`` in
-``graph/graph_state.py``; the nodes are in ``graph/nodes.py``, in run order.
+This module wires the graph. The nodes are in ``graph/nodes.py``, and the data
+they pass on is ``ReviewGraphState`` (``graph/graph_state.py``). The log tags
+each node writes are listed in the design doc, section 7.
 
-Each node reads the whole ``ReviewGraphState`` and returns only the fields it
-changed; LangGraph merges them in (replace, not append) and passes the result
-to the next node. Flow-log tags per node, so a CI log line leads back to it:
+The paths a run can take:
 
-============================  ==========================================
-node                          log tags
-============================  ==========================================
-load_review_state             ``[memory]``
-build_pr_context              ``[route]`` ``[context]``, ``[exit]`` on noop
-read_review_threads           ``[threads]``
-recheck_previous_findings     ``[skip-check]`` ``[recheck]`` ``[status]``
-check_developer_explanations  ``[explain]`` ``[status]``
-run_logic_reviewer            ``[download]`` ``[tool]`` ``[review]``
-dedupe_and_file_new_findings  ``[dedupe]`` ``[file]``
-run_critic                    ``[tool]`` ``[critic]``
-answer_critic_doubts          ``[tool]`` ``[doubt]``
-judge_findings                ``[judge]`` ``[status]``
-post_summary_comment          ``[post]`` ``[exit]``
-sync_inline_threads           ``[threads]``
-============================  ==========================================
+- **Nothing new** (``diff_mode == "noop"``): the graph ends after
+  ``build_pr_context``. No agent runs and nothing is posted.
+- **New code**: the graph runs to the end. The re-check agent, the explanation
+  judge and the critic are called only when they have something to check, but
+  no edge skips ``run_logic_reviewer``, since a fix can introduce a new issue.
+- **The critic is uncertain**: ``answer_critic_doubts`` and ``run_critic``
+  repeat until the reviewer finds nothing new or the critic has run
+  ``MAX_REVIEW_ITERATIONS`` times.
 
-Each node's lines sit between ``[node-x] <name>: start`` and ``… done in 1.2 s``.
-A start without a done is the node that failed.
-
-Every LLM agent built or skipped logs an ``[agent]`` line, and every status
-change a ``[status]`` line.
-
-A run takes one of three paths, decided by what changed since the last
-posted review:
-
-- **Nothing new** (``diff_mode == "noop"``): the head was already reviewed
-  (e.g. "Re-run job"), or the new commits touch no file still in the PR.
-  The graph ends after ``build_pr_context``: no agent runs, nothing is posted.
-- **New code, no previous finding in a changed file**: first review, or the
-  edits are elsewhere. The re-check agent does not run. Findings in untouched
-  files keep their status; findings in deleted files are resolved without
-  an LLM.
-- **New code touching a file with a previous finding**: the re-check agent
-  runs once per such finding ("is it still there?"), then the reviewer.
-
-With new code, the explanation judge also runs once per open finding that
-the PR author or a collaborator explained since the last review
-("F003: false positive because …"); an accepted explanation dismisses it.
-A reply alone does not start a run, so it is read on the next run with
-new code.
-
-When the reviewer found something new, the critic checks those findings
-before they are posted: one run for all of them. Findings it is uncertain
-about go back to the reviewer, which looks up the critic's doubt, and then to
-the critic again, until it has run ``MAX_REVIEW_ITERATIONS`` times. The judge
-(plain code) then labels the findings, and sets the PR's overall rating from
-all open ones.
-
-Neither the re-check agent nor the explanation judge runs alone: whenever
-there is new code, the reviewer looks at it for new issues, since a fix can
-introduce one. That is why no edge skips ``run_logic_reviewer``.
-
-Errors from GitHub and the LLM layers propagate out of ``invoke`` unchanged;
-``orchestrator.main`` turns them into exit 1. Nothing is posted on failure,
-so the review state is not saved either.
+Errors from GitHub and the LLM propagate out of ``invoke`` unchanged, and
+``orchestrator.main`` turns them into exit 1. A run that fails before
+``post_summary_comment`` saves nothing, because posting is saving.
 """
 
 import logging
@@ -141,7 +95,10 @@ def build_review_graph() -> CompiledStateGraph:
 def _with_start_and_done_logs(
     number: int, name: str, node: Callable[[ReviewGraphState], dict]
 ) -> Callable[[ReviewGraphState], dict]:
-    """Wrap ``node`` so the log lines between its start and done are its own work."""
+    """Wrap ``node`` so the log lines between its start and done are its own work.
+
+    A start without a done is the node that failed.
+    """
 
     def logged_node(graph_state: ReviewGraphState) -> dict:
         flow.info("[node-%d] %s: start", number, name)

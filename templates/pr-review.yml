@@ -1,6 +1,5 @@
-# ============================================================================
-# Agentic PR Reviewer — CALLER WORKFLOW TEMPLATE
-# ============================================================================
+# Agentic PR Reviewer: caller workflow template.
+#
 # Copy to <target-repo>/.github/workflows/pr-review.yml.
 # Setup guide: https://github.com/bryanChatsirichai/github_agentic_pr_reviewer/blob/main/docs/multi-repo-integration.md
 #
@@ -9,7 +8,6 @@
 #
 # The PR that adds this file triggers its own review — `pull_request` runs
 # the workflow file from the PR, so it need not be on the default branch.
-# ============================================================================
 
 name: pr-review
 

@@ -1,7 +1,7 @@
-"""CriticVerdict — the critic's answer about one finding.
+"""CriticVerdict: the critic's answer about one finding.
 
 ``CriticReview`` is the schema passed to ``with_structured_output``, so the
-field ``description``s are sent to the LLM as guidance.
+docstrings and field ``description``s of both classes are sent to the LLM.
 """
 
 from typing import Literal

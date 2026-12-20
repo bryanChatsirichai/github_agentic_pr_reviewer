@@ -1,7 +1,7 @@
-"""DoubtAnswer — the reviewer's answer to the critic's doubt about one finding.
+"""DoubtAnswer: the reviewer's answer to the critic's doubt about one finding.
 
 ``DoubtAnswers`` is the schema passed to ``with_structured_output``, so the
-field ``description``s are sent to the LLM as guidance.
+docstrings and field ``description``s of both classes are sent to the LLM.
 """
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator

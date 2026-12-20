@@ -1,11 +1,5 @@
-"""StoredFinding — one finding as kept in the per-PR state block.
-
-``ReviewState`` (``models/review_state.py``) holds a list of these. The
-block is parsed back from an editable PR comment, so the model forbids
-unknown fields and enforces its invariants on load.
-
-Also home to the finding-ID helpers and the status set that counts as
-"already reported", since both describe stored findings.
+"""StoredFinding: one finding as kept in ``ReviewState``, plus the finding-ID
+helpers and the set of statuses that count as already reported.
 """
 
 from typing import Literal
@@ -14,15 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from models.finding import FindingStatus, Severity
 
-#: Cap on a stored description. Comment bodies max out at 65,536 chars and
-#: the visible review shares that budget with the state block.
+# Caps on stored text. Comment bodies max out at 65,536 chars, and the visible
+# review shares that budget with the state block.
 MAX_DESCRIPTION_CHARS = 1_000
-
-#: Cap on a stored rejection reason: one sentence, kept short for the same
-#: comment-size budget.
+#: Also for the critic's doubt.
 MAX_REJECTION_REASON_CHARS = 300
 
-#: Finding IDs: ``F`` + at least three digits (``F001`` … ``F999``, ``F1000``).
+#: ``F001`` … ``F999``, then ``F1000``.
 _ID_PATTERN = r"^F\d{3,}$"
 
 #: Statuses of findings that count as already reported: the reviewer is
@@ -52,26 +44,15 @@ def finding_number(finding_id: str) -> int:
 
 
 def format_finding_id(number: int) -> str:
-    """Return the finding ID for ``number``: ``7`` → ``"F007"``.
-
-    The inverse of ``finding_number``. Past 999 the ID simply grows a digit
-    (``F1000``), which ``_ID_PATTERN`` allows.
-    """
+    """Return the finding ID for ``number``: ``7`` → ``"F007"``."""
     if number < 1:
         raise ValueError(f"finding numbers start at 1, got {number}")
     return f"F{number:03d}"
 
 
 class StoredFinding(BaseModel):
-    """One finding as kept in the state block.
-
-    Carries the same core fields as ``Finding`` (the LLM's output), plus
-    some that only the orchestrator may fill in, such as:
-
-    - ``rejected_by`` — who dismissed the finding;
-    - ``label`` — how it is shown on the PR;
-    - ``snippet`` — the code the finding points at;
-    - ``thread_id`` — its inline review thread on GitHub.
+    """One finding as kept in the state block: the LLM's ``Finding`` fields, plus
+    some that only the orchestrator may fill in.
 
     Invariants (checked on load):
 
@@ -81,27 +62,19 @@ class StoredFinding(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # --- Identity & lifecycle -------------------------------------------
-
-    #: Stable ID (``F001``, ``F002``, …) that survives across commits.
+    #: Stays the same across commits.
     id: str = Field(pattern=_ID_PATTERN)
 
-    #: Lifecycle state (design section 6.3). Never ``new`` — that status is
-    #: transient and becomes ``open`` once the finding is filed into memory.
+    #: The lifecycle is in design section 6.3.
     status: FindingStatus
 
-    #: Who dismissed the finding: the Step 12 critic or a developer's
-    #: explanation (Step 9). Set exactly when ``status`` is ``rejected``.
+    #: Who dismissed the finding.
     rejected_by: Literal["critic", "developer"] | None = None
-
-    # --- What & where (same meaning as on ``Finding``) ------------------
 
     severity: Severity
 
-    #: Path relative to the repo root.
     file: str
 
-    #: 1-based line in ``file`` the finding refers to.
     line: int = Field(ge=1)
 
     title: str
@@ -112,24 +85,21 @@ class StoredFinding(BaseModel):
     #: could not settle the finding.
     confidence: float = Field(ge=0.0, le=1.0)
 
-    # --- Orchestrator-only ----------------------------------------------
+    # Filled in by the orchestrator, never by the LLM.
 
-    #: Code around ``line`` in the head file, cut by the orchestrator — the
-    #: LLM is not trusted to copy code. Step 9 compares it with the new code
-    #: to decide resolved vs. reopened.
+    #: Code around ``line`` in the head file. The re-check looks for it in the
+    #: new code.
     snippet: str = ""
 
-    #: GitHub inline review comment id. ``None`` until Step 9b posts threads.
+    #: Always None: threads are found by marker. Kept because every saved block
+    #: contains it, and unknown fields are refused.
     thread_id: int | None = None
 
-    #: Logins whose explanation got the finding dismissed (Step 9 Task 4).
-    #: Set with ``rejected_by="developer"``. Shown without ``@`` so the
-    #: review comment does not notify them again on every run.
+    #: Logins whose explanation got the finding dismissed.
     explained_by: list[str] = Field(default_factory=list)
 
-    #: Why the finding was dismissed, in one line: the explanation judge's
-    #: or the critic's reason. Shown in the comment so other readers see
-    #: why without the CI log.
+    #: Why the finding was dismissed, in one line, from the explanation judge or
+    #: the critic.
     rejection_reason: str = Field(default="", max_length=MAX_REJECTION_REASON_CHARS)
 
     #: How the finding is shown (``orchestrator/judge.py``). Set once, when it

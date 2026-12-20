@@ -767,7 +767,7 @@ def test_main_exits_1_when_the_state_block_is_too_large(monkeypatch, stub_review
     assert main(["--pr", "42", "--event", "opened"]) == 1
 
 
-# --- inline review threads (Step 9b) ---------------------------------------
+# --- inline review threads -------------------------------------------------
 
 #: F001 sits on src/cli.py line 12, inside this hunk (new-side lines 10–14).
 CLI_IN_DIFF = {"filename": "src/cli.py", "sha": "blob-new", "status": "modified",

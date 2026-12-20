@@ -41,11 +41,10 @@ agent_totals: defaultdict[str, AgentTotals] = defaultdict(AgentTotals)
 
 
 class _CallCounter(BaseCallbackHandler):
-    """Counts one agent's chat model requests, retries and failed requests included.
+    """Counts one agent's chat model requests, retries and failed ones included.
 
-    ``on_chat_model_start`` fires before the request is sent, once per
-    ``invoke`` — also through ``with_structured_output``, which calls the
-    same model underneath.
+    ``on_chat_model_start`` fires before each request is sent, also for calls
+    through ``with_structured_output``.
     """
 
     def __init__(self, agent: str) -> None:
@@ -63,9 +62,8 @@ def llm_call_count() -> int:
 def log_usage(reply: AIMessage) -> int:
     """Log a reply's token counts; return its input tokens (0 if not reported).
 
-    The receipt that the context reached the model: input should scale with
-    the diff (roughly chars/4), so a few hundred means it was dropped
-    somewhere upstream. ``cached`` is the part billed at a discount.
+    Input far below a quarter of the prompt's characters means that context was
+    dropped on the way to the model. ``cached`` is the part billed at a discount.
     """
     usage = getattr(reply, "usage_metadata", None)
     if not usage:
@@ -82,9 +80,8 @@ def log_usage(reply: AIMessage) -> int:
 def resolve_model() -> tuple[str, str]:
     """Check the LLM settings and return ``(provider_or_url, model)``.
 
-    Raises RuntimeError when one is missing or the address is not https, so
-    the run stops at startup. Whether the provider itself can be used is only
-    known once ``get_llm`` builds the client.
+    Raises RuntimeError when one is missing or the address is not https. Whether
+    the provider can be used is only known once ``get_llm`` builds the client.
     """
     settings = _read_settings()
     missing = [name for name, value in settings.items() if not value]
