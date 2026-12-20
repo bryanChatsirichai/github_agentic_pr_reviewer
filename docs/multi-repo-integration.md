@@ -254,8 +254,9 @@ commits, that also discards this edit. Redo it after syncing.
 2. Open the **Run PR reviewer** step. A successful run ends with lines like:
    ```text
    [summary] logic-reviewer: 4 LLM calls (3 lookup rounds, 12 lookups)
-   [summary] critic: 3 LLM calls (1 lookup round, 2 lookups), 1 iteration
-   [summary] critic result: 3 findings checked: 1 confirmed, 1 rejected, 1 uncertain
+   [summary] critic: 3 LLM calls (1 lookup round, 2 lookups)
+   [summary] critic iterations: 1 of 2, no uncertain findings
+   [summary] critic result: 3 findings checked: 2 confirmed, 1 rejected, 0 uncertain
    [done] exit 0 — review posted, 7 LLM calls in total
    ```
    `skipped, nothing new` instead of `review posted` is also a success. It

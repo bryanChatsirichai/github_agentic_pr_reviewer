@@ -43,5 +43,10 @@ class ReviewGraphState(BaseModel):
     review_result: ReviewResult | None = None
     #: The critic's answers by finding ID. A finding without one is missing.
     critic_answers: dict[str, CriticVerdict] = Field(default_factory=dict)
+    #: How often the critic has run, compared with ``MAX_REVIEW_ITERATIONS``.
+    critic_runs: int = 0
+    #: What the reviewer found about the critic's latest doubts, by finding ID.
+    #: The critic's next run checks only these findings. Empty on its first run.
+    critic_evidence: dict[str, str] = Field(default_factory=dict)
     #: The PR's result, set by ``judge_findings``.
     overall_rating: Rating | None = None

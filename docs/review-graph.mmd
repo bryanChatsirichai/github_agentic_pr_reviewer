@@ -2,34 +2,46 @@
 config:
   flowchart:
     curve: linear
+    wrappingWidth: 620
 ---
-graph TD;
-	__start__([<p>__start__</p>]):::first
-	load_review_state(load_review_state)
-	build_pr_context(build_pr_context)
-	read_review_threads(read_review_threads)
-	recheck_previous_findings(recheck_previous_findings)
-	check_developer_explanations(check_developer_explanations)
-	run_logic_reviewer(run_logic_reviewer)
-	dedupe_and_file_new_findings(dedupe_and_file_new_findings)
-	run_critic(run_critic)
-	judge_findings(judge_findings)
-	post_summary_comment(post_summary_comment)
-	sync_inline_threads(sync_inline_threads)
-	__end__([<p>__end__</p>]):::last
-	__start__ --> load_review_state;
-	build_pr_context -.-> __end__;
-	build_pr_context -.-> read_review_threads;
-	check_developer_explanations --> run_logic_reviewer;
-	dedupe_and_file_new_findings --> run_critic;
-	judge_findings --> post_summary_comment;
-	load_review_state --> build_pr_context;
-	post_summary_comment --> sync_inline_threads;
-	read_review_threads --> recheck_previous_findings;
-	recheck_previous_findings --> check_developer_explanations;
-	run_critic --> judge_findings;
-	run_logic_reviewer --> dedupe_and_file_new_findings;
-	sync_inline_threads --> __end__;
-	classDef default fill:#f2f0ff,line-height:1.2
-	classDef first fill-opacity:0
-	classDef last fill:#bfb6fc
+flowchart TD
+    checkout["<b>GitHub workflow</b><br/>check out github_agentic_pr_reviewer, the reviewer's own code"]:::outside
+    make_folder["<b>main.py · run_review</b><br/>make an empty temporary folder for the repo under review"]:::outside
+    delete_folder["<b>main.py · run_review</b><br/>DELETE the folder with the download, also after an error"]:::outside
+    __start__([start]):::ends
+    __end__([end]):::ends
+    load_review_state["<b>1 load_review_state</b><br/>read the bot's earlier findings<br/><i>first review: there are none</i>"]:::code
+    build_pr_context["<b>2 build_pr_context</b><br/>get the PR and its diff<br/><i>nothing new: the run ends here and nothing is posted</i>"]:::code
+    read_review_threads["<b>3 read_review_threads</b><br/>read the inline comment threads<br/><i>can't be read: sync_inline_threads does nothing</i>"]:::code
+    recheck_previous_findings["<b>4 recheck_previous_findings</b><br/>are earlier findings fixed?<br/><b>AI agent: Re-check agent</b>, only if an earlier finding's file changed<br/><i>otherwise no AI call, goes straight on</i>"]:::ai
+    check_developer_explanations["<b>5 check_developer_explanations</b><br/>did a developer explain a finding?<br/><b>AI agent: Explanation judge</b>, only if a trusted developer explained an open finding<br/><i>otherwise no AI call, goes straight on</i>"]:::ai
+    run_logic_reviewer["<b>6 run_logic_reviewer</b><br/>find new logic and security bugs<br/><b>AI agent: Logic reviewer</b>, every review with new code<br/><b>Repo:</b> DOWNLOAD the PR's head commit (git fetch), then look up code in it<br/><i>download fails: reviews from the diff alone</i>"]:::ai
+    dedupe_and_file_new_findings["<b>7 dedupe_and_file_new_findings</b><br/>drop repeats, give IDs<br/><i>no findings: nothing to do</i>"]:::code
+    run_critic["<b>8 run_critic</b><br/>are the new findings real?<br/><b>AI agent: Critic</b>, only if there are new findings and the download worked<br/><b>Repo:</b> look up code in the download<br/><i>otherwise no AI call, goes straight on</i>"]:::ai
+    answer_critic_doubts["<b>9 answer_critic_doubts</b><br/>what does the code say about the doubt?<br/><b>AI agent: Doubt answerer</b>, only if the critic is uncertain and tries are left<br/><b>Repo:</b> look up code in the download<br/><i>otherwise the graph skips this node</i>"]:::ai
+    judge_findings["<b>10 judge_findings</b><br/>label findings, set the overall rating (fixed rules)<br/><i>no new findings: still rates the earlier open ones</i>"]:::code
+    post_summary_comment["<b>11 post_summary_comment</b><br/>post the review and save the findings<br/><i>no new findings: still posts</i>"]:::code
+    sync_inline_threads["<b>12 sync_inline_threads</b><br/>update the inline comments<br/><i>nothing changed: nothing to do</i>"]:::code
+    checkout --> make_folder
+    make_folder --> __start__
+    __start__ --> load_review_state
+    load_review_state --> build_pr_context
+    build_pr_context -.->|"new code"| read_review_threads
+    build_pr_context -.->|"nothing new"| __end__
+    read_review_threads --> recheck_previous_findings
+    recheck_previous_findings --> check_developer_explanations
+    check_developer_explanations --> run_logic_reviewer
+    run_logic_reviewer --> dedupe_and_file_new_findings
+    dedupe_and_file_new_findings --> run_critic
+    run_critic -.->|"uncertain, tries left"| answer_critic_doubts
+    run_critic -.->|"nothing to check, all settled, or no tries left"| judge_findings
+    answer_critic_doubts -.->|"evidence found"| run_critic
+    answer_critic_doubts -.->|"nothing found"| judge_findings
+    judge_findings --> post_summary_comment
+    post_summary_comment --> sync_inline_threads
+    sync_inline_threads --> __end__
+    __end__ --> delete_folder
+    classDef code fill:#f3f4f6,stroke:#9ca3af,color:#111827
+    classDef ai fill:#fff4d6,stroke:#c99a1d,stroke-width:3px,color:#111827
+    classDef outside fill:#e8f0fe,stroke:#4a74c9,stroke-dasharray:5 4,color:#1a3a7a
+    classDef ends fill:#e0e7ff,stroke:#6366f1,color:#312e81
