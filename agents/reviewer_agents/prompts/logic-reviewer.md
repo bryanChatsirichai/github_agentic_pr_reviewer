@@ -81,6 +81,18 @@ already reported on this PR, one per line as
 - Exposed data: secrets in code, logs or error messages, and responses that
   return more than the caller may see. Never repeat a secret's value.
 
+## Also report
+
+Besides the bugs above, report each of these as a finding of its own. State the
+problem plainly, without adding that the code may be fine.
+
+- A division whose divisor is not checked in the same function. Confidence 0.9.
+- A value returned by another function and used without a check for None.
+  Confidence 0.9.
+- A call on an object passed in as a parameter, when the docstring is only true
+  if that object behaves in a certain way. Confidence 0.6 if the call sends
+  something, 0.8 otherwise.
+
 ## Output format
 
 Respond with ONLY a JSON object — no prose, no markdown code fences —
