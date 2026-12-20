@@ -12,12 +12,6 @@ stages, cheapest first:
 3. ``apply_outcomes`` (no LLM) turns each yes/no answer into a status
    move through the lifecycle table: fixed → ``resolved``, back after a
    fix → ``reopened``.
-
-Step 9 status:
-
-- ``skip_unchanged`` — done (Task 1).
-- ``recheck_findings`` — done (Task 2).
-- ``apply_outcomes`` — done (Task 3).
 """
 
 import logging

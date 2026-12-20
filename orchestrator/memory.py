@@ -11,28 +11,14 @@ inside each posted review comment as a hidden HTML comment (design section 6.2):
 GitHub hides the ``<!-- -->`` part on the rendered page, but the API returns
 the full comment text, so the next run can read the state back.
 
-Status (Step 6):
+- ``save_memory`` posts the review with the block appended; there is no other
+  write.
+- ``resolve_bot_login`` is the one place the bot login is decided, shared by
+  ``load_memory`` and the developer-explanation filter, so both agree on which
+  comment holds the state.
 
-- ``render_state_block`` — done (Task 2).
-- ``parse_state_block`` / ``load_memory`` — done (Task 3).
-- ``save_memory`` — done (Task 4): posts the review with the block
-  appended; there is no other write.
-- ``ALLOWED_TRANSITIONS`` / ``transition`` — done (Task 5).
-- ``allocate_ids`` — done (Task 6).
-- ``cut_snippet`` — done (Task 1): the orchestrator-side snippet cutter.
-
-Step 7:
-
-- ``file_new_findings`` — done (Task 1): turns reviewer findings into
-  stored ones (IDs, ``new → open``, snippets).
-- ``drop_duplicates`` — done (Task 3): removes repeats of already-reported
-  issues before IDs are handed out.
-
-Step 9:
-
-- ``resolve_bot_login`` — the one place the bot login is decided, shared
-  by ``load_memory`` and the developer-explanation filter, so both agree
-  on which comment holds the state.
+The rules for stored findings are here too: the lifecycle table, IDs, snippets
+cut from the head file, and dropping repeats before IDs are handed out.
 """
 
 import logging
