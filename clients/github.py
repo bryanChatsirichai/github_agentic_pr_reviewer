@@ -136,8 +136,8 @@ def get_pr_files(
     """Return the files changed in PR ``pr_number``, shaped as in ``_file_entry``.
 
     ``sha`` is the file's blob SHA at the head, which changes only with its
-    contents. ``patch`` is None for binary or oversized files, and
-    ``previous_filename`` unless the file was renamed.
+    contents. ``patch`` is None for binary or oversized files.
+    ``previous_filename`` is None unless the file was renamed.
     """
     pr = (repo or _get_repo(client)).get_pull(pr_number)
     files = [_file_entry(f) for f in pr.get_files()]
