@@ -17,10 +17,9 @@ concurrency:
   group: pr-review-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-# TODO later steps: tighten to read-only (contents: read) once posting lands
 permissions:
-  contents: read
-  pull-requests: write
+  contents: read          # read the repo
+  pull-requests: write    # post review comments
 
 jobs:
   review:
@@ -32,8 +31,7 @@ jobs:
       # `secrets.GITHUB_TOKEN` is provisioned automatically by Actions.
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
-      # Step 4: LLM access, one repo *secret* and two repo *variables*. All
-      # three are required: if one is missing, the run logs an error and
+      # One repo *secret* and two repo *variables*. Without all three, the run
       # exits 1 (see docs/llm-providers.md).
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
       LLM_MODEL: ${{ vars.LLM_MODEL }}
@@ -45,10 +43,10 @@ jobs:
       LOG_LEVEL: ${{ vars.LOG_LEVEL }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv and set up Python
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2  # no short tags like @v10 exist
         with:
           python-version: "3.12"
           enable-cache: true

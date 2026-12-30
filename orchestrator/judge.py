@@ -1,7 +1,7 @@
 """The judge: decides how findings are shown on the PR. Fixed rules, no AI.
 
 ``judge_finding`` labels one new finding; ``overall_rating`` turns all open
-findings into the PR's result. Examples: ``docs/step-13/step-13-architecture.md``.
+findings into the PR's result. Examples: ``docs/finding-pipeline.md``.
 """
 
 from collections.abc import Sequence

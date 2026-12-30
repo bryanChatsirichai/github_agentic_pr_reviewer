@@ -1,8 +1,6 @@
-"""PRContext — the single object every agent consumes.
+"""PRContext: the single object every agent consumes.
 
-``orchestrator/context_builder.py`` builds one of these per run by combining
-the raw GitHub data (``clients/github.py``) into a flat, agent-ready shape.
-Nothing here talks to GitHub directly — this module only defines the data.
+Only defines the data; ``orchestrator/context_builder.py`` builds it.
 """
 
 from typing import Any, Literal
@@ -18,10 +16,7 @@ DiffMode = Literal["full", "incremental", "noop"]
 
 
 class PRContext(BaseModel):
-    """Everything an agent needs to review one PR, in one object.
-
-    Built once per run by ``orchestrator.context_builder.build_context``.
-    """
+    """Everything an agent needs to review one PR, built once per run."""
 
     pr_number: int
     title: str
@@ -31,20 +26,14 @@ class PRContext(BaseModel):
     head_branch: str
     base_sha: str
     head_sha: str
-    #: Unified diff the reviewer sees: the whole PR or only the commits
-    #: since the last review, per ``diff_mode``. Empty for ``noop``.
+    #: What the reviewer sees, chosen per ``diff_mode``. Empty for ``noop``.
     diff: str
-    #: Which diff ``diff`` holds, so later agents know what they are seeing.
     diff_mode: DiffMode = "full"
-    #: Raw entries from ``clients.github.get_pr_files`` (filename, sha,
-    #: status, additions, deletions, previous_filename, patch). Always the
-    #: whole PR, whatever ``diff_mode`` is.
+    #: ``get_pr_files`` entries. Always the whole PR, whatever ``diff_mode`` is.
     changed_files: list[dict[str, Any]]
-    #: Prior bot comments (see ``clients.github.MARKER``), oldest first, as
-    #: returned by ``get_existing_review_comments``.
+    #: ``get_existing_review_comments`` entries.
     existing_comments: list[dict[str, Any]]
-    #: Findings from the bot's earlier reviews, as loaded by ``load_memory``.
-    #: ``build_context`` leaves it empty; the review graph's
+    #: Findings from earlier reviews. ``build_context`` leaves it empty; the
     #: ``recheck_previous_findings`` node fills it from the review state.
     #: Untrusted: it was parsed from an editable PR comment.
     previous_findings: list[StoredFinding] = Field(default_factory=list)

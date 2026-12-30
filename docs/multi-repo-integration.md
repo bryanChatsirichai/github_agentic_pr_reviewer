@@ -208,7 +208,7 @@ repo's caller workflow (step 2).
    your fork:
    ```yaml
    - name: Check out reviewer code
-     uses: actions/checkout@v4
+     uses: actions/checkout@v7
      with:
        repository: your-name/github_agentic_pr_reviewer   # ← was bryanChatsirichai/…
        ref: main

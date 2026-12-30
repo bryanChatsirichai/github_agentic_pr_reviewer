@@ -1,20 +1,11 @@
-# ============================================================================
-# Agentic PR Reviewer — reusable workflow
-# ============================================================================
 # Lets OTHER repositories run this reviewer on their PRs. A target repo copies
 # templates/pr-review.yml; setup guide: docs/multi-repo-integration.md.
 #
 # Fork users: also change the checkout `repository:` below to your fork.
 #
-# Key semantics of a *called* workflow:
-#   - github.repository → the CALLING repo (e.g. repo-A), not this repo.
-#   - github.event      → the event that triggered the CALLER (its PR).
-#   - github.token       → GITHUB_TOKEN scoped to the CALLING repo, so posting
-#     PR comments in repo-A works with the permissions the caller grants.
-#
-# The reviewer reads only GITHUB_TOKEN / GITHUB_REPOSITORY env vars and talks
-# to the GitHub API, so it reviews whatever repo the caller points it at.
-# ============================================================================
+# In a *called* workflow, github.repository, github.event and github.token belong
+# to the CALLING repo, so the review is posted on the caller's PR with the
+# permissions the caller grants.
 
 name: pr-review (reusable)
 
@@ -60,13 +51,13 @@ jobs:
       # fork, set this to the fork. It is public, so the caller's default
       # token is enough. If it goes private, the caller must pass a PAT.
       - name: Check out reviewer code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: bryanChatsirichai/github_agentic_pr_reviewer
           ref: main
 
       - name: Install uv and set up Python
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2  # no short tags like @v10 exist
         with:
           python-version: "3.12"
           enable-cache: true

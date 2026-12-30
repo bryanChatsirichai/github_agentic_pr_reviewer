@@ -155,7 +155,7 @@ The same review as a LangGraph graph, one node per stage, without changing behav
 
 ### [x] Step 11 — Tools layer (agents can investigate)
 
-The reviewer can search and read the repo at the PR's head commit, so it finds bugs a change causes in other files. How it works: [`step-11/step-11-architecture.md`](step-11/step-11-architecture.md). Why it is built this way: design section 10.
+The reviewer can search and read the repo at the PR's head commit, so it finds bugs a change causes in other files. How it works: [finding pipeline](finding-pipeline.md#looking-up-code). Why it is built this way: design section 10.
 
 **Verified (2026-12-18), with `gpt-6-luna`:**
 
@@ -171,113 +171,48 @@ The reviewer can search and read the repo at the PR's head commit, so it finds b
 
 ### [x] Step 12 — Critic (verification loop)
 
-**Status (2026-12-20):** done. The critic has confirmed, rejected and been uncertain about findings with a real model (PRs #21, #26 and #27), and the loop has run. How it works, with diagrams: [`step-12/step-12-architecture.md`](step-12/step-12-architecture.md).
+A second AI agent checks every new finding against the code before it is posted. Findings it is uncertain about go back to the reviewer, and then to the critic once more. How it works: [finding pipeline](finding-pipeline.md#the-critic).
 
-**Goal:** Suspicious findings get challenged with evidence before reaching GitHub.
+**Changed from the plan:** the reviewer answers the critic's doubts in a small node of its own, because dedupe would drop a repeated finding. The critic runs at most 2 times instead of 3. Rejected findings are listed in a folded part of the comment, so readers can notice a wrong rejection.
 
-**Depends on:** Step 11.
+**Verified:**
 
-**Creates:**
+- **PR #21** (2026-12-18, 16 files, `gpt-6-luna`, 62 s): a real bug confirmed, naming the line. Reviewer: 5 LLM calls, 4 rounds, 26 lookups, 171,710 input tokens. Critic: 4 LLM calls, 2 rounds, 7 lookups, 60,278 input tokens.
+- **Test PR #26** (2026-12-19): the loop settled an uncertain finding, with 9 more LLM calls. The first "uncertain" was forced with a temporary line in the critic's prompt. The run also showed the reviewer keeping back facts that did not settle a doubt, so it now reports every fact.
+- **Test PR #27** (2026-12-20): two false findings rejected, naming the lines that rule them out, and not reported again on the next push. The reviewer had been told to report false findings; the critic was not changed. Three findings that depend on code outside the repo rightly stayed uncertain.
 
-```text
-agents/reviewer_agents/prompts/critic.md
-agents/reviewer_agents/prompts/answer-critic-doubts.md
-models/critic_verdict.py
-models/doubt_answer.py
-orchestrator/critic.py
-tests/orchestrator/test_critic.py
-```
-(Plus the nodes `run_critic` and `answer_critic_doubts` after `dedupe_and_file_new_findings`, and the folded list in `orchestrator/comment.py`.)
+**Follow-up:**
 
-**Tasks:**
-1. [x] Critic node: for each finding, decide `confirmed | uncertain | rejected` + reason, using tools.
-2. [x] Loop: uncertain findings go back to the reviewer with the critic's doubt, and the critic checks them again with the evidence. Changed from the plan: the reviewer answers in a small node of its own, not in `run_logic_reviewer`, where dedupe would drop the second answer as a repeat.
-3. [x] Limit: the critic runs at most `MAX_REVIEW_ITERATIONS` times, set to 2 in `review_limits.py`. Set it to 1 to turn the loop off. Changed from the plan: 2 instead of 3, and built without waiting for 10 real reviews.
-4. [x] Rejected findings are kept in memory with status `rejected` (audit trail, design section 6.3), and listed only in a folded part of the comment (decided 2026-12-18, so readers can notice a wrong rejection).
-
-**Done when:** A PR with a plausible-but-false issue (e.g., "missing null check" where the caller already guarantees non-null — visible via tools) is listed only in the folded part of the comment, with the evidence, and stored as `rejected`.
-
-**Live checks:**
-
-- [x] **False findings are rejected:** test PR #27 at `b971f4e` (2026-12-20). The reviewer was told, on the base branch only, to report things the code rules out; the critic was not changed. It rejected F001, a division by zero that the only caller prevents, and F003, naming the lines. Both are only in the folded list, which displays properly on GitHub.
-- [x] **A second push does not report them again:** PR #27 at `db56707`, which changed the line of F001.
-- [x] **The loop:** test PR #26 at `de37ba2` (2026-12-19). The critic was uncertain about F010, the reviewer found the setting that answered its doubt, and the second check confirmed the bug. It took 2 iterations and 9 more LLM calls. The first "uncertain" was forced with a temporary line in the critic's prompt, on that branch only.
-- [x] **A weakness found there:** at `8019c7e` the reviewer read the setting that answered the doubt about F008, but reported nothing, because it was told to answer only doubts the code settles. It now reports every fact and the critic decides.
-- [x] **Uncertain without being told to:** F002, F006 and F007 on PR #27 depend on code outside the repo. The loop ran for each, and all three rightly stayed uncertain.
-- [ ] **Follow-up:** after about 10 real reviews with findings, how often was the critic uncertain, and how often did the second check settle it? Keep the limit at 2, or set it to 1. So far the second check settled 1 of 4: F010 on PR #26, but none of the three on PR #27, where the answer was not in the repo.
-- [x] **A real bug is still reported:** PR #21 at `08829cc` (2026-12-18). F001: the tests imported a function the PR had removed. The critic confirmed it after its own lookups, naming the import. Fixed in `ab80c3a`.
-- [x] **Numbers of that run** (16 files, `gpt-6-luna`, 62 s): reviewer 5 LLM calls, 4 rounds, 26 lookups, 171,710 input tokens; critic 4 LLM calls, 2 rounds, 7 lookups, 60,278 input tokens, 8 s. Answers: 1 confirmed.
-
----
+- [ ] After about 10 real reviews with findings, how often was the critic uncertain, and how often did the second check settle it? Keep the limit at 2, or set it to 1. So far the second check settled 1 of 4; for the other three, the answer was not in the repo.
 
 ### [x] Step 13 — Judge + confidence policy
 
-**Status (2026-12-20):** done. Every label has been seen on GitHub. The rules, with examples: [`step-13/step-13-architecture.md`](step-13/step-13-architecture.md).
+One place decides how each finding is shown and what the PR's overall rating is. The rules: [finding pipeline](finding-pipeline.md#the-judge).
 
-**Goal:** One place decides how each finding is shown and what the PR's overall rating is.
+**Changed from the plan:** the judge is plain code instead of an AI agent, and does not adjust the confidence. The suggestion threshold is 0.70 instead of 0.75. Weak findings are folded instead of hidden. The judge also sets the overall rating, which the reviewer AI did before.
 
-**Depends on:** Step 12.
+**Verified:**
 
-**Creates:**
-
-```text
-orchestrator/judge.py
-tests/orchestrator/test_judge.py
-docs/step-13/
-```
-(Plus the `judge_findings` node between `run_critic` and `post_summary_comment`, and the fields `label` and `critic_doubt` on `StoredFinding`.)
-
-**Tasks:**
-1. [x] Judge node: labels each new finding normal, suggestion, weak or dismissed. Changed from the plan: plain code instead of an AI agent, and no adjusted confidence.
-2. [x] Rules: the critic's answer first, then the confidence (`REPORT_THRESHOLD = 0.90`, `SUGGESTION_THRESHOLD = 0.70`). Changed from the plan: 0.70 instead of 0.75.
-3. [x] Summary comment and inline comments follow the label: ❗ Issue for normal, 💡 Suggestion, and a folded list for weak. Changed from the plan: weak findings are folded instead of hidden.
-4. [x] The judge sets the overall rating from all open findings, and the reviewer AI is no longer asked for one. Added to the plan.
-
-**Done when:** On a real PR, a normal finding and a suggestion have the right marks in the summary and inline comments, and a weak finding is only in the folded list. The AI can't be made to give each answer on demand, so a label that doesn't come up is accepted on the automatic tests.
-
-**Verified (2026-12-19):** `uv run pytest` — 494 passed, offline.
-
-**Live checks:**
-
-- [x] **Normal findings and the rating:** test PR #23 at `a3bedff`. Three planted bugs were labelled normal, each with an inline comment on the right line. Overall `request_changes`, from two medium findings. F003 had confidence 0.84 and was still normal, so the critic's answer came first.
-- [x] **A second push:** PR #23 at `924a45a`. All three showed as fixed, with one "✅ Fixed" reply each. The new F004 was normal and low, so overall went to `comment`.
-- [x] **No findings:** PR #22 at `9d184de`, 30 files. Overall `approve`.
-- [x] **The marks:** on test PR #27 (2026-12-20), ❗ Issue and 💡 Suggestion display properly in the summary and the inline comments. The weak findings F006 and F007 are only in the folded list. Code names in the folded lists show plain backticks, because that text is escaped.
-
----
+- **Test PR #23:** three planted bugs labelled normal, with inline comments on the right lines, and `request_changes`. One had confidence 0.84, so the critic's answer came first. After the fixes, all three showed as fixed, and a new low-severity finding gave `comment`.
+- **PR #22** (30 files): no findings, `approve`.
+- **Test PR #27** (2026-12-20): ❗ Issue and 💡 Suggestion display properly in the summary and the inline comments, and weak findings are only in the folded list.
 
 ### [x] Step 14 — Security review
 
-**Status (2026-12-20):** done. The new prompt finds the planted security bugs in every run and misses none of the logic bugs the old one finds.
+The existing reviewer also checks security: injection, access control and exposed data. Its prompt now defines each severity and confidence level too.
 
-**Goal:** The existing reviewer also finds security issues.
+**Changed from the plan:** one reviewer instead of separate logic, security and testing reviewers in parallel, because logic and security need the same diff and lookups, and every extra reviewer adds its own token cost. The testing reviewer is dropped.
 
-**Depends on:** Step 13.
+**Verified (2026-12-20):** the old and new prompts compared on the planted and real bugs of test PR #26, five runs each, locally with `gpt-6-luna`.
 
-**Creates:** nothing. It only edits `agents/reviewer_agents/prompts/logic-reviewer.md`: no new nodes and no new saved fields.
-
-**Changed from the plan (2026-12-19):** the plan had separate logic, security and testing reviewers running in parallel. Now one reviewer checks logic and security, because both need the same diff and lookups, and every extra reviewer adds its own token cost. The testing reviewer is dropped.
-
-**Tasks:**
-1. [x] Add security to the reviewer's prompt: injection, access control and exposed data. Also define each severity and confidence level, and mark the PR's title, description and diff as data, not instructions.
-2. [x] Compare the old and new prompts on planted security and logic bugs, five runs each.
-3. Not needed: move security to its own reviewer if the new prompt keeps missing security bugs, or finds fewer logic bugs.
-
-**Done when:** On the test PR, the new prompt reports the planted security bugs and still reports the logic bugs the old prompt finds.
-
-**Live checks:**
-
-- [x] **Planted bugs:** test PR #26 at `f22cda6`. All three security bugs (SQL injection, a missing ownership check, a card number in the log) and the wrong discount were reported, and the critic confirmed them. A stock race planted in the same PR was not reported.
-- [x] **Old and new prompt compared** (2026-12-20): five runs each on the code of PR #26, locally with `gpt-6-luna`.
-
-  | Planted or real bug | Old | New |
-  |---|---|---|
-  | SQL injection | 1/5 | 5/5 |
-  | Missing ownership check | 3/5 | 5/5 |
-  | Card number in the log | 0/5 | 5/5 |
-  | Wrong discount, double charge, negative quantity | 5/5 each | 5/5 each |
-  | Database rows used as dicts | 0/5 | 3/5 |
-  | Stock race | 1/5 | 3/5 |
+| Planted or real bug | Old | New |
+|---|---|---|
+| SQL injection | 1/5 | 5/5 |
+| Missing ownership check | 3/5 | 5/5 |
+| Card number in the log | 0/5 | 5/5 |
+| Wrong discount, double charge, negative quantity | 5/5 each | 5/5 each |
+| Database rows used as dicts | 0/5 | 3/5 |
+| Stock race | 1/5 | 3/5 |
 
 ---
 

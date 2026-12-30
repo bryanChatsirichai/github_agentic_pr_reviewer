@@ -1,12 +1,10 @@
 """The critic: checks each new finding against the code before it is posted.
 
-A second agent with the reviewer's lookup tools answers ``confirmed``,
-``rejected`` or ``uncertain`` for every new finding. What each answer does to
-a finding is decided by the judge (``orchestrator/judge.py``).
-
-``DoubtAnswerer`` is the other half of the critic's loop: the reviewer looks up
-what the critic was uncertain about, and the critic checks again with that
-evidence. How often is decided in ``graph/review_graph.py``.
+It answers ``confirmed``, ``rejected`` or ``uncertain`` for each; the judge
+(``orchestrator/judge.py``) decides what that does. ``DoubtAnswerer`` is the
+other half of the loop: the reviewer looks up what the critic was uncertain
+about, and the critic checks again with that evidence. How often is decided in
+``graph/review_graph.py``.
 """
 
 import logging
@@ -35,17 +33,18 @@ __all__ = ["Critic", "DoubtAnswerer", "build_critic", "build_doubt_answerer", "c
 
 T = TypeVar("T", bound=BaseModel)
 
-#: For the run summary: how often the critic ran in this process (one review
-#: run), its latest answer by finding ID, and the findings it checked again.
+#: For ``critic_totals``, in this process (one review run). ``_answers`` holds the
+#: latest answer by finding ID.
 _iterations = 0
 _answers: dict[str, str] = {}
 _checked_again: set[str] = set()
 
 
 def critic_totals() -> tuple[int, Counter[str], int]:
-    """How often the critic ran, failed runs included; how many findings got
-    each answer (``no answer`` for those without one); and how many findings it
-    checked more than once."""
+    """For the run summary: how often the critic ran, failed runs included; how
+    many findings got each answer, or ``no answer``; and how many it checked more
+    than once.
+    """
     return _iterations, Counter(_answers.values()), len(_checked_again)
 
 

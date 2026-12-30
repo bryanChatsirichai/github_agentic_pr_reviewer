@@ -27,7 +27,7 @@ def test_line_past_end_of_file_gives_empty_snippet(text: str, line: int) -> None
 
 
 def test_crlf_is_normalised_to_lf() -> None:
-    # A CRLF checkout must compare equal to an LF one in Step 9.
+    # A CRLF checkout must compare equal to an LF one in ``locate_line``.
     assert cut_snippet(FILE.replace("\n", "\r\n"), 5) == _lines(2, 8)
 
 

@@ -1,11 +1,7 @@
-"""Entry point for the agentic PR reviewer.
+"""Entry point for the agentic PR reviewer: ``python -m orchestrator.main``.
 
-Parses the CLI, checks the GitHub and LLM config, runs the review graph and
-turns fatal errors into exit 1. The review's stages, and the flow-log tags
-each writes, are in ``graph/review_graph.py``; this module writes
-``[start]``, ``[github]``, ``[config]``, ``[summary]`` and the final
-``[done]`` / ``[failed]``. Run as a module from the repo root:
-``python -m orchestrator.main``
+Parses the CLI, checks the GitHub and LLM config, runs the review graph
+(``graph/review_graph.py``) and turns fatal errors into exit 1.
 """
 
 import argparse
@@ -32,10 +28,8 @@ from review_limits import MAX_REVIEW_ITERATIONS
 
 load_dotenv()
 
-# LOG_LEVEL sets the ROOT level, so DEBUG traces everything: our pr-reviewer.*
-# loggers plus libraries (httpx, openai, langchain, PyGithub, …) — very
-# verbose. `or` (not a .get default) so an empty value — e.g. an unset repo
-# variable in CI — falls back to INFO instead of crashing on level "".
+# The root level, so DEBUG also shows the libraries' logs. `or`, not a .get
+# default: an unset repo variable arrives in CI as "", which is no valid level.
 logging.basicConfig(
     level=(os.environ.get("LOG_LEVEL") or "INFO").upper(),
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -43,27 +37,19 @@ logging.basicConfig(
 # PyGithub pins its own "github" logger to INFO on import, so the root level
 # alone never reaches it. It masks the Authorization header in debug logs.
 logging.getLogger("github").setLevel(logging.getLogger().level)
-# Flow trace: one line per pipeline stage plus the route taken (skip /
-# review, later full / incremental / noop). Pinned to INFO so the run's
-# audit trail survives a quieter LOG_LEVEL (WARNING, ERROR).
+# Pinned to INFO so the run's audit trail survives a quieter LOG_LEVEL.
 logging.getLogger("pr-reviewer.flow").setLevel(logging.INFO)
 logger = logging.getLogger("pr-reviewer")
 flow = logging.getLogger("pr-reviewer.flow")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse CLI args. Returns Namespace with `.pr` (int) and `.event` (str)."""
+    """Parse CLI args into ``.pr`` (int) and ``.event`` (str)."""
     parser = argparse.ArgumentParser(description="Agentic PR reviewer")
-    # Which PR to review — GitHub PR number, e.g. 123 in github.com/you/repo/pull/123.
-    # Defaults to 0 for manual dispatch runs (no PR context).
+    # 0 is a manual workflow run, which has no PR.
     parser.add_argument("--pr", type=int, default=0, help="Pull request number")
-    # Why we're running — the GitHub Actions event types the workflow sends:
-    #   opened      → pull_request trigger: PR created (full review).
-    #   synchronize → pull_request trigger: commit pushed to open PR branch
-    #                 (incremental review + re-check of previous findings).
-    #   reopened    → pull_request trigger: closed PR opened again (full review).
-    #   push        → manual dispatch only: "Run workflow" button / gh CLI
-    #                 (testing path — the push trigger itself is not enabled).
+    # Only logged: the saved state decides between a full and an incremental
+    # review. "push" is what the workflows pass for a manual run.
     parser.add_argument(
         "--event",
         choices=["opened", "synchronize", "reopened", "push"],
@@ -76,12 +62,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def run_review(pr_number: int) -> ReviewResult | None:
     """Review one PR through the review graph; None when there was nothing new.
 
-    The stages and their log tags are described in ``graph/review_graph.py``.
     Raises whatever the config, GitHub and LLM layers raise; ``main`` turns
     those into exit 1.
     """
-    # Config errors (a missing setting, an unusable provider) raise here, before
-    # any GitHub write: fail fast rather than half way through a review.
+    # A config error raises here, before any GitHub write.
     provider, model = resolve_model()
     flow.info("[config] provider=%s model=%s", provider, model)
     # Built only to check the provider: a run with nothing new to review never
@@ -150,8 +134,6 @@ def main(argv: list[str] | None = None) -> int:
         repo_full_name = verify_connection()
         flow.info("[github] connected to %s", repo_full_name)
         if args.pr == 0:
-            # Manual workflow-dispatch test path: proves the runner boots,
-            # without needing a real PR to review.
             flow.info("[route] manual dispatch (--pr 0) — LLM smoke test only")
             chat_model = llm.get_llm()
             response = chat_model.invoke("Testing what model is being used")

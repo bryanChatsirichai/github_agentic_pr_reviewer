@@ -1,8 +1,7 @@
 """One structured LLM question, retried once — shared by single-answer agents.
 
-The re-check agent, the explanation judge and the critic each expect one
-small JSON object back. The reviewer keeps its own loop
-(``agents/reviewer_agents/factory.py``) because it also repairs raw text.
+The reviewer keeps its own loop (``agents/reviewer_agents/factory.py``) because
+it also repairs raw text.
 """
 
 import logging
@@ -26,17 +25,12 @@ T = TypeVar("T", bound=BaseModel)
 def ask_structured(
     llm: BaseChatModel, messages: Sequence[BaseMessage], schema: type[T]
 ) -> T | None:
-    """Ask once for a ``schema`` object; None when no usable answer came back.
+    """Ask for a ``schema`` object; None when no usable answer came back.
 
-    The schema is enforced by the provider via ``with_structured_output``.
-    An unusable reply is retried once with the error fed back; a second
-    failure is logged and returns None, so the caller decides what "no
-    answer" means instead of the run failing.
-
-    A provider error (``ModelError``: rate limit, outage, timeout, bad key)
-    also returns None, without the retry: feeding an error back only helps
-    a malformed reply. Errors a provider package does not map to
-    ``ModelError`` still raise.
+    An unusable reply is retried once with the error fed back. A provider error
+    (``ModelError``: rate limit, outage, timeout, bad key) is not, because feeding
+    an error back only helps a malformed reply. Errors a provider package does
+    not map to ``ModelError`` still raise.
     """
     try:
         answer, error = _invoke(llm, messages, schema)
