@@ -1,8 +1,7 @@
 """The review summary comment: what a developer reads on the PR.
 
-``render_comment`` builds the visible body from the run's ``PRContext``, the
-new findings and the judge's rating. ``save_memory`` appends the hidden state
-block and ``post_review_comment`` prepends the ``🤖 AI Review`` marker.
+``render_comment`` builds the visible body. ``save_memory`` appends the hidden
+state block, and ``post_review_comment`` puts the marker line first.
 """
 
 import re
@@ -16,20 +15,15 @@ from orchestrator.explanations import EXPLAINABLE_STATUSES
 def render_comment(
     context: PRContext, new_findings: list[StoredFinding], overall_rating: str
 ) -> str:
-    """Render the review verdict into the body of a ``🤖 AI Review`` comment.
+    """Render the body of the review comment.
 
-    ``new_findings`` and ``overall_rating`` are as the judge left them
-    (``orchestrator/judge.py``). Metadata (branch, commit, files) comes from
-    the PRContext, not the agent — known facts must not be restated by a model
-    that could misremember them. The MARKER line is prepended by
-    ``post_review_comment``.
+    ``new_findings`` and ``overall_rating`` are as the judge left them. Branch,
+    commit and files come from ``context``, not from a model that could
+    misremember them.
 
-    With previous findings (``context.previous_findings`` in a
-    ``KNOWN_ISSUE_STATUSES`` status) the body has two sections: those
-    findings one line each, then this run's new ones in full — so an issue
-    that was deduped away still shows, and "No issues found" is never
-    claimed while one is open. Without them, only the new findings. Open weak
-    findings, new and previous, and newly dismissed ones are folded at the end.
+    Earlier findings get one line each, new ones are shown in full, and weak and
+    newly dismissed ones are folded at the end. "No issues found" is never
+    claimed while an earlier finding is listed.
     """
     files = context.summary.file_list
     lines = [
@@ -52,8 +46,6 @@ def render_comment(
         f for f in context.previous_findings if f.status in KNOWN_ISSUE_STATUSES and f not in weak
     ]
     if previous:
-        # Earlier reviews: old issues as one line each (the developer has
-        # read the details), then this run's issues in full.
         lines += [
             f"**Previous findings ({len(previous)}):**",
             "",
@@ -99,10 +91,8 @@ def render_weak(findings: list[StoredFinding]) -> str:
 
 
 def render_dismissed(findings: list[StoredFinding]) -> str:
-    """Render the findings the critic rejected in this review as a folded
-    list; "" when there are none.
-
-    Shown so that a reader can notice a wrong rejection.
+    """Render the findings the critic rejected in this review as a folded list, so
+    a reader can notice a wrong rejection; "" when there are none.
     """
     count = "1 possible issue was" if len(findings) == 1 else f"{len(findings)} possible issues were"
     return _folded_list(
@@ -124,11 +114,7 @@ def _folded_list(summary: str, findings: list[tuple[StoredFinding, str]]) -> str
 
 
 def _previous_section(findings: list[StoredFinding], inline_limit: int = 10) -> str:
-    """One line per previous finding, collapsed once the list gets long.
-
-    A finding a developer explained away gets a second line saying who and
-    why, so a reader does not need the CI log to trust the dismissal.
-    """
+    """One line per previous finding, collapsed once the list gets long."""
     listed = "\n".join(_previous_line(f) for f in findings)
     if len(findings) <= inline_limit:
         return listed
@@ -136,8 +122,11 @@ def _previous_section(findings: list[StoredFinding], inline_limit: int = 10) -> 
 
 
 def _previous_line(finding: StoredFinding) -> str:
-    """Render one previous finding. Every field came from an editable comment,
-    so free text is collapsed to one line before it is shown."""
+    """Render one previous finding; a developer's dismissal gets a second line
+    saying who and why.
+
+    Every field came from an editable comment, so free text goes on one line.
+    """
     marker, label = _status_label(finding)
     line = (
         f"- {marker} **{finding.id}** — {_one_line(finding.title)} · "
@@ -155,9 +144,9 @@ def _previous_line(finding: StoredFinding) -> str:
 
 
 def _status_label(finding: StoredFinding) -> tuple[str, str]:
-    """``(marker, label)`` for a previous finding, worded for a reader who
-    does not know the lifecycle names (``rejected`` reads as if the code
-    was turned down)."""
+    """``(marker, label)`` for a previous finding, worded for a reader who does not
+    know the lifecycle names: ``rejected`` reads as if the code was turned down.
+    """
     if finding.status is FindingStatus.REJECTED:
         if finding.rejected_by == "developer":
             return "💬", "dismissed (developer explained)"
@@ -185,8 +174,8 @@ _MARKDOWN_SPECIAL = re.compile(r"([\\`*_{}\[\]()<>#+!|~])")
 def _escape_markdown(text: str) -> str:
     """Backslash-escape Markdown and HTML syntax so ``text`` renders literally.
 
-    For text an LLM wrote about a developer's reply or the PR's code: it must
-    not add links, images, HTML or formatting to the bot's comment.
+    For LLM-written text: it must not add links, images, HTML or formatting to
+    the bot's comment.
     """
     return _MARKDOWN_SPECIAL.sub(r"\\\1", text)
 

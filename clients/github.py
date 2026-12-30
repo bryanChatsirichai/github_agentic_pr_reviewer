@@ -1,12 +1,8 @@
-"""GitHub client module — all GitHub reads/writes behind one module.
+"""All GitHub API reads and writes.
 
-Every public function accepts an optional injected ``repo``
-(:class:`github.Repository.Repository`) or ``client`` (:class:`github.Github`);
-when neither is given, a client and the repository are built lazily from the
-``GITHUB_TOKEN`` / ``GITHUB_REPOSITORY`` environment variables (GitHub CI sets
-both; locally GITHUB_TOKEN comes from ``.env``). This keeps the module
-testable offline: tests inject a mock client/repo and never touch the network.
-No globals are mutated at import time.
+Every public function accepts an injected ``repo`` or ``client``, so tests never
+touch the network. Without one, it uses ``GITHUB_TOKEN`` and
+``GITHUB_REPOSITORY`` from the environment.
 """
 
 import logging
@@ -27,8 +23,6 @@ logger = logging.getLogger("pr-reviewer.github")
 #: so later runs can find previous reviews via ``get_existing_review_comments``.
 MARKER = "🤖 AI Review"
 
-#: The module's public API — anything not listed (e.g. the _helpers) is
-#: internal plumbing.
 __all__ = [
     "MARKER",
     "verify_connection",
@@ -49,8 +43,7 @@ __all__ = [
     "set_thread_resolved",
 ]
 
-#: Review threads and their comments read per run. PyGithub has no review-
-#: thread API (threads and their resolved flag exist only in GraphQL).
+#: PyGithub has no review-thread API: threads exist only in GraphQL.
 _REVIEW_THREADS_QUERY = """
 query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
@@ -104,13 +97,10 @@ def _get_repo(client: Github | None = None) -> Repository:
 
 
 def verify_connection() -> str:
-    """Sanity check: token works and the repo is reachable.
+    """Check that the token works and the repo is reachable; return ``owner/repo``.
 
-    Returns the repo full name (e.g. "owner/repo"). Verified by fetching the
-    repo itself rather than GET /user, because the CI ``secrets.GITHUB_TOKEN``
-    is an installation token (github-actions[bot]) with no user identity —
-    GET /user returns 403 "Resource not accessible by integration" there.
-    Raises on bad/missing token or unreachable repo.
+    Fetches the repo rather than GET /user, which answers 403 in CI: there
+    ``GITHUB_TOKEN`` is an installation token without a user identity.
     """
     repo = _get_repo()
     logger.debug("GitHub connection OK — repo %s", repo.full_name)
@@ -123,11 +113,7 @@ def get_pull_request(
     repo: Repository | None = None,
     client: Github | None = None,
 ) -> dict[str, Any]:
-    """Return metadata for PR ``pr_number`` as a plain dict.
-
-    Keys: number, title, body, base_branch, head_branch, base_sha, head_sha,
-    author (the PR author's GitHub login).
-    """
+    """Return PR ``pr_number``'s metadata as a plain dict; ``author`` is a login."""
     pr = (repo or _get_repo(client)).get_pull(pr_number)
     return {
         "number": pr.number,
@@ -147,14 +133,11 @@ def get_pr_files(
     repo: Repository | None = None,
     client: Github | None = None,
 ) -> list[dict[str, Any]]:
-    """Return the files changed in PR ``pr_number``.
+    """Return the files changed in PR ``pr_number``, shaped as in ``_file_entry``.
 
-    Each entry has: filename, ``sha`` (the file's blob SHA at the head —
-    unchanged content keeps the same SHA, which Step 9 uses to skip
-    re-checks), status (added / removed / modified / renamed / ...),
-    additions, deletions, previous_filename (None unless renamed), and
-    ``patch`` — the hunk-level diff blob with context, or None for binary or
-    oversized files.
+    ``sha`` is the file's blob SHA at the head, which changes only with its
+    contents. ``patch`` is None for binary or oversized files, and
+    ``previous_filename`` unless the file was renamed.
     """
     pr = (repo or _get_repo(client)).get_pull(pr_number)
     files = [_file_entry(f) for f in pr.get_files()]
@@ -168,12 +151,7 @@ def get_pr_diff(
     repo: Repository | None = None,
     client: Github | None = None,
 ) -> str:
-    """Return the PR's unified diff as a single string.
-
-    Assembled from the per-file patch blobs (see ``get_pr_files``) with
-    git-style ``diff --git`` / ``---`` / ``+++`` headers, so the result is a
-    valid unified diff and needs no extra API call.
-    """
+    """Return the PR's unified diff as a single string."""
     return render_diff(get_pr_files(pr_number, repo=repo, client=client))
 
 
@@ -191,13 +169,12 @@ def compare_commits(
 ) -> dict[str, Any]:
     """Compare commit ``base`` with ``head``: ``{"status", "files"}``.
 
-    ``status`` is ``ahead`` / ``behind`` / ``identical`` / ``diverged``;
-    ``files`` has ``get_pr_files``-shaped entries for what changed between
-    them — at most 300, GitHub's cap per compare. PyGithub's comparison is
-    lazy, so an API error (404 when ``base`` no longer exists) is raised
-    here, on the first attribute read, not by ``repo.compare``.
+    ``status`` is ``ahead`` / ``behind`` / ``identical`` / ``diverged``. ``files``
+    is shaped like ``get_pr_files``, at most 300, GitHub's cap per compare.
+    Raises ``GithubException`` with 404 when ``base`` no longer exists.
     """
     comparison = (repo or _get_repo(client)).compare(base, head)
+    # PyGithub's comparison is lazy: an API error is raised here, not above.
     status = comparison.status
     return {"status": status, "files": [_file_entry(f) for f in comparison.files]}
 
@@ -211,10 +188,9 @@ def get_merge_base_sha(
 ) -> str:
     """Return the merge-base of branch ``base_ref`` and commit ``head_sha``.
 
-    That is the commit the PR branch split off from (or last merged in)
-    the target branch. Unlike ``pr.base.sha`` — a snapshot from when the PR
-    was opened or retargeted — it moves when the base is merged into the
-    PR, which is how Step 8 detects that an incremental diff is unsafe.
+    Unlike ``pr.base.sha``, a snapshot from when the PR was opened or
+    retargeted, it moves when the base is merged into the PR. ``choose_diff``
+    uses that to tell when an incremental diff is unsafe.
     """
     comparison = (repo or _get_repo(client)).compare(base_ref, head_sha)
     return comparison.merge_base_commit.sha
@@ -229,11 +205,9 @@ def get_file_content(
 ) -> str | None:
     """Return the text of file ``path`` at commit ``ref``, or None.
 
-    None means there is no text to read: the path does not exist at ``ref``
-    (404 — deleted, or a path the LLM made up), it is a directory, or the
-    file is over the contents API's 1 MB limit (returned with encoding
-    ``"none"`` and no content). Other API errors propagate. Bytes that are
-    not UTF-8 are replaced rather than raising, so a binary file yields
+    None means there is no text to read: ``path`` does not exist at ``ref``, is
+    a directory, or is over the contents API's 1 MB limit. Other API errors
+    propagate. Bytes that are not UTF-8 are replaced, so a binary file gives
     junk text instead of failing the run.
     """
     try:
@@ -256,11 +230,10 @@ def file_exists(
     repo: Repository | None = None,
     client: Github | None = None,
 ) -> bool:
-    """Return whether ``path`` exists at commit ``ref`` (file or directory).
+    """Return whether ``path``, a file or directory, exists at commit ``ref``.
 
-    Tells apart the cases ``get_file_content`` folds into None: False only
-    on a 404; a directory or a file over 1 MB exists. Other API errors
-    propagate.
+    Tells apart the cases ``get_file_content`` folds into None. API errors
+    other than 404 propagate.
     """
     try:
         (repo or _get_repo(client)).get_contents(path, ref=ref)
@@ -277,12 +250,10 @@ def get_existing_review_comments(
     repo: Repository | None = None,
     client: Github | None = None,
 ) -> list[dict[str, Any]]:
-    """Return prior PR-conversation comments authored by our bot.
+    """Return the PR-conversation comments that contain ``MARKER``, oldest first.
 
-    A comment counts as ours if its body contains the ``MARKER`` line, oldest
-    first. Each entry is ``{"id": int, "body": str, "created_at": ISO-8601
-    str, "author": login or None}``. Anyone can type the marker, so callers
-    that trust the content (``load_memory``) must also check ``author``.
+    Each is ``{"id", "body", "created_at" (ISO-8601 str), "author"}``. Anyone can
+    type the marker, so callers that trust the content must check ``author``.
     """
     pr = (repo or _get_repo(client)).get_pull(pr_number)
     comments: list[dict[str, Any]] = []
@@ -309,11 +280,10 @@ def get_pr_comments(
 ) -> list[dict[str, Any]]:
     """Return every PR-conversation comment, oldest first, from anyone.
 
-    Each entry is ``{"id", "body", "created_at" (ISO-8601 str), "author"
-    (login or None), "author_association"}``. The association is GitHub's
-    ``OWNER`` / ``MEMBER`` / ``COLLABORATOR`` / ``CONTRIBUTOR`` / ``NONE`` /
-    …, which callers use to decide whose words carry weight. Inline review
-    comments on the diff are a different API and not included.
+    Each is ``{"id", "body", "created_at" (ISO-8601 str), "author" (login, None
+    for a deleted account), "author_association"}``. The association is
+    GitHub's, such as ``OWNER`` or ``NONE``. Inline review comments are a
+    different API: see ``get_review_threads``.
     """
     pr = (repo or _get_repo(client)).get_pull(pr_number)
     return [
@@ -335,10 +305,9 @@ def post_review_comment(
     repo: Repository | None = None,
     client: Github | None = None,
 ) -> int:
-    """Post a single summary comment on PR ``pr_number`` and return its id.
+    """Post a summary comment on PR ``pr_number`` and return its id.
 
-    The body is made to start with the ``MARKER`` line (prepended if missing)
-    so future runs can find this comment via ``get_existing_review_comments``.
+    ``MARKER`` is put first if missing, so later runs can find the comment.
     """
     if not body.lstrip().startswith(MARKER):
         body = f"{MARKER}\n\n{body}"
@@ -356,17 +325,13 @@ def get_review_threads(
 ) -> list[dict[str, Any]]:
     """Return every inline review thread on PR ``pr_number``.
 
-    Each entry is ``{"id": GraphQL node id (for ``set_thread_resolved``),
-    "is_resolved": bool, "comments": [...]}``, comments oldest first and
-    shaped like ``get_pr_comments`` entries, so both can feed the same
-    explanation cutoff. A comment's ``id`` is its REST review-comment id
-    (for ``reply_to_review_comment``) — a separate id space from issue
-    comments.
+    Each is ``{"id": GraphQL node id, "is_resolved", "comments"}``, comments
+    oldest first and shaped like ``get_pr_comments`` entries. A comment's ``id``
+    is its REST review-comment id, a separate id space from issue comments.
 
-    Threads are read page by page (100 per GraphQL call) until the last:
-    a thread left out would look like "no thread yet" and the finding
-    would get a duplicate inline comment. Comments are read up to 100 per
-    thread — only replies past that are missed, logged as a warning.
+    All threads are read, page by page: one left out would look like "no thread
+    yet" and get a duplicate inline comment. Only the first 100 comments of a
+    thread are read, with a warning when there are more.
     """
     repo = repo or _get_repo(client)
     threads: list[dict[str, Any]] = []
@@ -407,12 +372,10 @@ def post_inline_comments(
 ) -> int:
     """Post ``comments`` as one review on commit ``head_sha``; return its id.
 
-    Each comment is ``{"path", "line", "side": "RIGHT", "body"}``. The review
-    is always ``COMMENT``: approving or requesting changes is left to
-    humans, and for ``github-actions[bot]`` it is blocked by a repo setting
-    that is off by default. GitHub rejects the whole review with 422 if any
-    comment's line is outside the diff, so callers place comments only on
-    commentable lines.
+    Each comment is ``{"path", "line", "side": "RIGHT", "body"}``. The review is
+    always ``COMMENT``: approving or requesting changes is left to humans.
+    GitHub rejects the whole review with 422 if any line is outside the diff,
+    so callers check them first (``commentable_lines``).
     """
     repo = repo or _get_repo(client)
     pr = repo.get_pull(pr_number)
@@ -475,10 +438,10 @@ def _file_entry(f: File) -> dict[str, Any]:
 def _thread_comment(node: dict[str, Any]) -> dict[str, Any]:
     """One GraphQL review comment in ``get_pr_comments``' shape.
 
-    Two GraphQL differences are normalised away, because callers compare
-    these values with REST ones: GraphQL names a GitHub App by its bare
-    slug (``github-actions``) where REST says ``github-actions[bot]``, and
-    it writes UTC as ``Z`` where ``datetime.isoformat`` writes ``+00:00``.
+    Callers compare these values with REST ones, so two differences are evened
+    out: GraphQL names a GitHub App ``github-actions`` where REST says
+    ``github-actions[bot]``, and writes UTC as ``Z`` where ``isoformat`` writes
+    ``+00:00``.
     """
     author = node["author"]  # None when the account was deleted
     login = None

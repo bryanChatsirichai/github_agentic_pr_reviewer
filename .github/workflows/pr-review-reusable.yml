@@ -1,20 +1,11 @@
-# ============================================================================
-# Agentic PR Reviewer — reusable workflow
-# ============================================================================
 # Lets OTHER repositories run this reviewer on their PRs. A target repo copies
 # templates/pr-review.yml; setup guide: docs/multi-repo-integration.md.
 #
 # Fork users: also change the checkout `repository:` below to your fork.
 #
-# Key semantics of a *called* workflow:
-#   - github.repository → the CALLING repo (e.g. repo-A), not this repo.
-#   - github.event      → the event that triggered the CALLER (its PR).
-#   - github.token       → GITHUB_TOKEN scoped to the CALLING repo, so posting
-#     PR comments in repo-A works with the permissions the caller grants.
-#
-# The reviewer reads only GITHUB_TOKEN / GITHUB_REPOSITORY env vars and talks
-# to the GitHub API, so it reviews whatever repo the caller points it at.
-# ============================================================================
+# In a *called* workflow, github.repository, github.event and github.token belong
+# to the CALLING repo, so the review is posted on the caller's PR with the
+# permissions the caller grants.
 
 name: pr-review (reusable)
 

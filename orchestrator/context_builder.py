@@ -1,10 +1,4 @@
-"""PR context builder — turns raw GitHub data into one ``PRContext``.
-
-``build_context`` is the single place that calls the GitHub client
-(``clients/github.py``) and assembles its output into the object every later
-agent/graph step consumes. Like the client, the GitHub ``repo`` / ``client``
-can be injected for offline tests.
-"""
+"""Turns raw GitHub data into the one ``PRContext`` that every agent gets."""
 
 import logging
 
@@ -37,14 +31,12 @@ def build_context(
     repo: Repository | None = None,
     client: Github | None = None,
 ) -> PRContext:
-    """Fetch PR #``pr_number`` via the GitHub client and pack it into a ``PRContext``.
+    """Fetch PR #``pr_number`` and pack it into a ``PRContext``.
 
-    Combines PR metadata, the diff, changed files, and existing bot comments
-    into one object. ``state`` is the last review's memory: it decides
-    whether the diff is the whole PR or only the commits since then
-    (``choose_diff``); without it the review is full. ``previous_findings``
-    is left empty: it comes from memory, not GitHub, so the review graph's
-    ``recheck_previous_findings`` node fills it in.
+    ``state`` is the last review's memory, which decides between a full and an
+    incremental diff (``choose_diff``); without it the review is full.
+    ``previous_findings`` is left empty: the ``recheck_previous_findings`` node
+    fills it from memory.
     """
     metadata = github.get_pull_request(pr_number, repo=repo, client=client)
     changed_files = github.get_pr_files(pr_number, repo=repo, client=client)
@@ -116,11 +108,7 @@ def _truncated(text: str) -> str:
 
 
 def _debug_preview(context: PRContext) -> str:
-    """Human-readable, truncated dump of a PRContext for DEBUG logging.
-
-    Shows structure (metadata, file list, body, diff head) — never the full
-    payload, which would bury the log lines around it.
-    """
+    """Readable dump of a PRContext for DEBUG logging, with long sections cut."""
     return "\n".join(
         [
             f"  title:   {context.title}",

@@ -1,8 +1,8 @@
-"""ReviewResult — what one reviewer agent found in one PR.
+"""ReviewResult: what one reviewer agent found in one PR.
 
-It is the schema passed to ``with_structured_output``, so the field
-``description`` is sent to the reviewer LLM as guidance. The PR's overall
-rating is not part of it: the judge sets that (``orchestrator/judge.py``).
+The schema passed to ``with_structured_output``, so its docstring and field
+``description`` are sent to the LLM. The PR's overall rating is not part of it:
+the judge sets that (``orchestrator/judge.py``).
 """
 
 from pydantic import BaseModel, ConfigDict, Field

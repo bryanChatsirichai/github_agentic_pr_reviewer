@@ -1,8 +1,7 @@
 """The review graph's nodes, in run order (wired in ``graph/review_graph.py``).
 
 Each node reads the whole ``ReviewGraphState`` and returns only the fields it
-changed. The node → log tag table and the run's three paths are described in
-``graph/review_graph.py``.
+changed.
 """
 
 import logging
@@ -124,8 +123,6 @@ def recheck_previous_findings_node(graph_state: ReviewGraphState) -> dict:
         len(skipped.to_recheck),
         ", ".join(f.id for f in skipped.to_recheck),
     )
-    # One LLM call per finding, not per file: a changed file holding three
-    # findings costs three calls (each retried once on unparseable output).
     outcomes = recheck_findings(skipped.to_recheck, head_file_texts, pr_context, recheck_agent)
     flow.info(
         "[agent] recheck_agent done — %d answered, %d unanswered (status kept)",
@@ -232,8 +229,6 @@ def dedupe_and_file_new_findings_node(graph_state: ReviewGraphState) -> dict:
         len(new_findings),
     )
 
-    # New findings get the next IDs and a snippet cut from the head file,
-    # which a later re-check compares against.
     head_file_texts = _fetch_head_file_texts(
         graph_state.head_file_texts,
         [f.file for f in new_findings],
@@ -425,10 +420,8 @@ def _fetch_head_file_texts(
 ) -> dict[str, str | None]:
     """Return a new dict: ``head_file_texts`` plus each of ``paths`` not fetched yet.
 
-    The re-check, the judge and new-finding snippets often need the same
-    file, so each is fetched from GitHub at most once per run. Values are as
-    ``get_file_content`` returns them: None when the file is missing at
-    head, a directory, or too large.
+    Several nodes need the same files, so each is fetched at most once per run.
+    A value is None when ``get_file_content`` found no text to read.
     """
     fetched = dict(head_file_texts)
     for path in paths:
@@ -442,10 +435,8 @@ def _with_findings(
 ) -> tuple[ReviewState, PRContext]:
     """Return ``review_state`` and ``pr_context`` both holding ``findings``.
 
-    For changes to *existing* findings, which must change together: the
-    review state is what gets saved, while ``pr_context.previous_findings``
-    is what the reviewer and the comment show. Updating only one would post
-    statuses that differ from the saved ones.
+    Changes to existing findings must reach both: the first is what gets saved,
+    the second is what the reviewer and the comment show.
     """
     return (
         review_state.model_copy(update={"findings": findings}),
@@ -458,17 +449,14 @@ def _record_reviewed_code(
 ) -> ReviewState:
     """Return ``review_state`` stamped with the code this review covered.
 
-    The next run reads these back: Step 8 diffs from ``reviewed_sha`` and
-    checks ``base_ref`` / ``base_merge_sha`` to see if an incremental diff
-    is safe; the skip check compares ``file_shas`` to find changed files.
+    The next run's ``choose_diff`` and ``skip_unchanged`` read these fields.
+    ``file_shas`` leaves out:
 
-    ``file_shas`` leaves out a file without a blob SHA (if GitHub ever
-    sends none) rather than failing the run, and deleted files: GitHub
-    reports those with their old blob SHA, which would make them look
-    present and unchanged. It also leaves out ``unanswered_files``: with no
-    stored SHA, the next skip check re-checks their findings instead of
-    calling the file unchanged, which would keep a finding the re-check
-    never answered in its old status until the file changes again.
+    - deleted files: GitHub reports them with their old blob SHA, which would
+      make them look present and unchanged;
+    - ``unanswered_files``: without a stored SHA, the next run re-checks their
+      findings instead of calling the file unchanged;
+    - files without a blob SHA, in case GitHub ever sends none.
     """
     return review_state.model_copy(
         update={

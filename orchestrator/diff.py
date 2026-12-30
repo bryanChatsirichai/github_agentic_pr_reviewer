@@ -1,7 +1,5 @@
-"""Which diff the reviewer sees — full PR or only what changed since the last review.
-
-- ``full_diff``: the whole PR.
-- ``choose_diff``: the full / incremental / noop decision.
+"""Which diff the reviewer sees: the whole PR, or only what changed since the
+last review.
 """
 
 import logging
@@ -36,10 +34,8 @@ class DiffChoice:
 def full_diff(changed_files: list[dict[str, Any]]) -> str:
     """Return the whole PR as one unified diff.
 
-    Built from the PR's own per-file patches (``get_pr_files`` entries), so
-    changes that landed on the base branch are never included. Takes the
-    files ``build_context`` already fetched rather than calling
-    ``get_pr_diff``, which would fetch them a second time.
+    Built from the PR's own ``get_pr_files`` patches, so changes that landed on
+    the base branch are never included.
     """
     return github.render_diff(changed_files)
 
@@ -55,19 +51,15 @@ def choose_diff(
 ) -> DiffChoice:
     """Pick the diff for this run: incremental when it is safe, else full.
 
-    - **incremental** — the PR only gained commits since ``state.reviewed_sha``
-      (compare status ``ahead``), on the same base branch, with the same
-      merge-base. The diff is that range, kept to files still in the PR.
-    - **noop** — the head is the commit already reviewed (``identical``), or
-      the new commits touch no file that is still in the PR.
-    - **full** — anything else: first review, retargeted PR, rebase or
-      force-push (``diverged`` / ``behind``), base branch merged in
-      (merge-base moved), old commit gone (404 / 422), or a compare that may
-      be cut off at ``COMPARE_FILE_LIMIT`` files.
+    - **incremental**: the PR only gained commits since ``state.reviewed_sha``,
+      with the same base branch and merge-base. The diff is that range, kept to
+      files still in the PR.
+    - **noop**: the head was already reviewed, or the new commits touch no file
+      that is still in the PR.
+    - **full**: anything else, such as a first review, a retarget, a rebase, the
+      base branch merged in, or a compare that may be cut off.
 
-    The merge-base comes from comparing ``base_ref`` with the head, never
-    from ``pr.base.sha``: that is a snapshot from when the PR was opened and
-    does not move with the base branch. Other API errors propagate.
+    API errors other than a missing old commit propagate.
     """
 
     def full(reason: str) -> DiffChoice:
@@ -99,16 +91,14 @@ def choose_diff(
     if len(inc["files"]) >= COMPARE_FILE_LIMIT:
         return full(f"{len(inc['files'])} files since {since}, list may be cut off")
 
-    # Keep only files that are still part of the PR: one changed in the
-    # range and then reverted to the base version is no longer the PR's.
+    # A file changed in the range may since be back to the base version.
     in_pr = {f["filename"] for f in changed_files}
     files = [f for f in inc["files"] if f["filename"] in in_pr]
     dropped = len(inc["files"]) - len(files)
     if dropped:
         logger.debug("Left out %d file(s) no longer in the PR", dropped)
     if not files:
-        # Nothing for the reviewer. noop leaves reviewed_sha in place, so
-        # the next run's range still starts before these commits.
+        # noop leaves reviewed_sha in place, so the next range still covers these.
         return DiffChoice("noop", "", f"no PR file changed since {since}")
     return DiffChoice(
         "incremental",

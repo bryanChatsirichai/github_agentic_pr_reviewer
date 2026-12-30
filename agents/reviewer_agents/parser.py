@@ -1,12 +1,8 @@
-"""Parse reviewer LLM output into a ``ReviewResult``.
+"""Parse the reviewer LLM's reply into a ``ReviewResult``.
 
-The prompt pins a JSON-object contract (``{"findings": [...]}``), but models
-drift: they wrap output in markdown fences, add prose around it, emit
-schema-invalid fields, or fall back to a bare findings array.
-``parse_review`` repairs the cosmetic cases, validates the rest strictly
-against the ``Finding`` model, and raises ``FindingParseError`` for anything
-it can't fix — the caller (``Reviewer.review``) then uses that signal to
-retry once.
+The prompt asks for ``{"findings": [...]}``, but models wrap it in code fences
+or prose, or reply with a bare array. Those are repaired. Anything else raises
+``FindingParseError``, and ``Reviewer`` then retries once.
 """
 
 import json
@@ -24,14 +20,9 @@ class FindingParseError(Exception):
 
 
 def parse_review(raw: str | list) -> ReviewResult:
-    """Parse raw model output into a ``ReviewResult``.
+    """Parse ``AIMessage.content`` into a ``ReviewResult``, repairing it if needed.
 
-    Repairs common LLM quirks before strict validation: markdown code
-    fences around the JSON, prose before/after the payload, and LangChain
-    returning ``AIMessage.content`` as a list of content blocks (Gemini
-    does this intermittently) instead of a string. A bare findings array
-    is accepted as a degraded reply. Anything else raises
-    ``FindingParseError`` with the reason.
+    Raises ``FindingParseError`` with the reason when it can't be repaired.
     """
     reply = _strip_code_fences(_content_to_text(raw)).strip()
     text = _extract_json_payload(reply)
@@ -85,10 +76,8 @@ def _validate(data: object) -> list[Finding]:
 def _content_to_text(raw: str | list) -> str:
     """Flatten ``AIMessage.content`` into a plain string.
 
-    LangChain models return ``content`` as either a string or a list of
-    content blocks (``{"type": "text", "text": ...}`` dicts or bare
-    strings); Gemini returns the list form intermittently. Non-text
-    blocks (thinking, tool calls) are dropped.
+    It is a string or a list of content blocks; Gemini returns the list form
+    intermittently. Non-text blocks (thinking, tool calls) are dropped.
     """
     if isinstance(raw, str):
         return raw
@@ -107,20 +96,18 @@ def _strip_code_fences(text: str) -> str:
     if not stripped.startswith("```"):
         return text
     lines = stripped.splitlines()
-    # Last line may or may not be a closing fence — slice accordingly.
+    # The closing fence can be missing.
     if lines[-1].strip().startswith("```"):
         lines = lines[:-1]
     return "\n".join(lines[1:])
 
 
 def _extract_json_payload(text: str) -> str:
-    """Slice out the JSON payload (object or array), dropping surrounding prose.
+    """Slice out the JSON object or array, dropping the prose around it.
 
-    Slices both candidates (first ``{`` to last ``}``, first ``[`` to last
-    ``]``) and returns the first that is valid JSON, trying whichever opens
-    first before the other — so prose like "I found [one issue]." before
-    the object doesn't hijack the slice. If neither parses, the
-    first-opening slice is returned so the caller reports its JSON error.
+    Tries the one that opens first, then the other, so that brackets in prose
+    ("I found [one issue].") don't hide the object after them. If neither
+    parses, returns the first, so the caller reports its JSON error.
     """
     obj_start, arr_start = text.find("{"), text.find("[")
     obj = text[obj_start : text.rfind("}") + 1] if obj_start != -1 else ""

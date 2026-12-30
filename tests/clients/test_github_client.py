@@ -291,7 +291,7 @@ def test_post_review_comment_keeps_existing_marker(pr, body) -> None:
     pr.create_issue_comment.assert_called_once_with(body)
 
 
-# --- review threads (Step 9b) ----------------------------------------------
+# --- review threads --------------------------------------------------------
 
 
 def _thread_node(

@@ -221,7 +221,7 @@ Every module uses the Pydantic contracts in `models/` (section 6.1); that depend
 | Module | Responsibility |
 |---|---|
 | `orchestrator/main.py` | Entry point (`--pr`, `--event`), the config check, starting the review graph (`run_review`), and mapping fatal errors to exit code 1 |
-| `graph/review_graph.py` | The review run as a LangGraph graph: `build_review_graph` (nodes, edges, the noop branch, the critic's loop), and each node's `[node-x]` start and done log lines. Its module docstring maps each node to its log tags (section 11.3) |
+| `graph/review_graph.py` | The review run as a LangGraph graph: `build_review_graph` (nodes, edges, the noop branch, the critic's loop), and each node's `[node-x]` start and done log lines. The log tags each node writes are in section 7 |
 | `graph/nodes.py` | The 12 nodes, in run order, plus their helpers (section 7) |
 | `graph/graph_state.py` | `ReviewGraphState`: the data LangGraph passes between nodes during one run |
 | `graph/draw_graph.py` | `python -m graph.draw_graph`: saves the compiled graph as Mermaid source and a PNG (rendered by mermaid.ink), with notes on each node's AI agent and its use of the downloaded repo. Tests compare those notes with the code |
@@ -478,7 +478,7 @@ Commit 3   F001 → reopened     (bug reintroduced)
 
 ## 7. Review flow
 
-Each shaded band is one step; its label gives the step ID and the log tags it writes, matching the table below and the `graph/review_graph.py` module docstring. Step 1 runs in `orchestrator/main.py`; steps 2–8 are the graph's nodes. The logs number those nodes 1–12 in run order (`[node-6]`), which is not the step ID; the table gives both. LLM calls are the arrows to the LLM provider.
+Each shaded band is one step; its label gives the step ID and the log tags it writes, matching the table below. Step 1 runs in `orchestrator/main.py`; steps 2–8 are the graph's nodes. The logs number those nodes 1–12 in run order (`[node-6]`), which is not the step ID; the table gives both. LLM calls are the arrows to the LLM provider.
 
 ```mermaid
 sequenceDiagram

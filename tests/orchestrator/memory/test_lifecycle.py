@@ -28,8 +28,8 @@ LEGAL = [
     (S.REOPENED, S.REJECTED),
     (S.VERIFIED, S.CLOSED),
 ]
-#: Includes self-moves: Step 9's "still_open" verdict means *don't call*
-#: ``transition``, so open → open is a caller bug.
+#: Includes self-moves: a finding that is still open is not moved, so
+#: open → open is a caller bug.
 ILLEGAL = [pair for pair in product(S, S) if pair not in LEGAL]
 
 
@@ -49,7 +49,7 @@ def test_table_matches_design() -> None:
     "src, dst", [p for p in LEGAL if p[0] is not S.NEW], ids=lambda s: s.value
 )
 def test_transition_moves_a_stored_finding(src: S, dst: S) -> None:
-    # new → open is excluded: a stored finding is never ``new`` (Step 7 files it).
+    # new → open is excluded: a stored finding is never ``new``.
     rejected_by = "developer" if dst is S.REJECTED else None
 
     moved = transition(_finding_in(src), dst, rejected_by=rejected_by)
